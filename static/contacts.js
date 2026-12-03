@@ -100,7 +100,7 @@ function contactChipList(n) {
     const it = ctItem(id); if (!it) return "";
     const emails = ctEmails(it);
     const title = it.kind === "list" ? `list: ${emails.length} address${emails.length === 1 ? "" : "es"}` : it.x.email || "no email";
-    return `<span class="ct-wrap ${it.kind}" data-ct="${id}" data-ct-note="${n.id}" title="${esc(title)}"${it.kind === "list" ? ` style="--people:${listColor(it.x)}"` : ""}>${it.kind === "list" ? ICON.users : ICON.user}`
+    return `<span class="ct-wrap ${it.kind}" draggable="true" data-ct="${id}" data-ct-note="${n.id}" title="${esc(title)} · drag onto another task to add it there too"${it.kind === "list" ? ` style="--people:${listColor(it.x)}"` : ""}>${it.kind === "list" ? ICON.users : ICON.user}`
       + `<span class="ct-n">${esc(ctLabel(it))}</span></span>`;
   }).filter(Boolean);
 }

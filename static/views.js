@@ -10,7 +10,7 @@
 //   graph      notes that depend on others, drawn left to right
 //   activity   a year of squares shaded by what got done each day
 //
-// All of them use the filter bar like Board and Table do. Loaded after
+// All of them use the filter bar like Board and Table do, Show done included. Loaded after
 // app.js and uses its state and helpers (ws, ui, matches, cardHtml…).
 "use strict";
 
@@ -49,12 +49,13 @@ function vCard(n, opts = {}) {
 function rowHtml(n, { showBoard = false, extra = "" } = {}) {
   const b = boardOf(n), s = section(b, n.sectionId), first = MD.plain((n.body || "").trim().split("\n")[0]);
   const nl = (n.links || []).filter(id => bookmark(id)).length;
+  const nc = (n.contacts || []).filter(id => ctItem(id)).length;
   return `<div class="crow ${isDone(n) ? "is-done" : ""}" data-note="${n.id}">
     <button class="check" data-vact="done" title="${isDone(n) ? "not done" : "mark done"}">${ICON.check}</button>
     <span class="t"><span class="tt">${esc(n.title || "(untitled)")}</span>${first ? `<span class="sub">${esc(first)}</span>` : ""}</span>
     ${showBoard ? `<span class="where-chip"><span class="dot" style="background:${b?.color || "var(--faint)"}"></span>${esc(b?.name || "?")}</span>` : ""}
     ${s ? `<span class="sec-chip">${esc(s.name)}</span>` : ""}
-    <span class="rmeta">${extra}${depBadge(n)}${taskBadge(n)}${tagPills(n)}${dueBadge(n)}${nl ? `<span class="nlinks" title="${nl} link${nl === 1 ? "" : "s"}">${ICON.link}${nl}</span>` : ""}</span>${noteMoreBtn}
+    <span class="rmeta">${extra}${depBadge(n)}${taskBadge(n)}${tagPills(n)}${dueBadge(n)}${nl ? `<span class="nlinks" title="${nl} link${nl === 1 ? "" : "s"}">${ICON.link}${nl}</span>` : ""}${nc ? `<span class="nlinks" title="${nc} contact${nc === 1 ? "" : "s"} or list${nc === 1 ? "" : "s"}">${ICON.user}${nc}</span>` : ""}</span>${noteMoreBtn}
   </div>`;
 }
 
@@ -145,15 +146,10 @@ const agendaLaneLive = l => l.key === "overdue" || l.set === "" || Due.lane(Due.
 
 function renderAgenda(main) {
   if (noBoardsYet()) { main.innerHTML = noBoardsMsg(); return; }
-  const showDone = vopt("agendaDone", false);
-  const shown = ws.notes.filter(matches);
-  const notes = shown.filter(n => showDone || !isDone(n));
   const by = {};
-  for (const n of notes) (by[Due.lane(n.due?.target)] ||= []).push(n);
-  const doneHidden = shown.length - notes.length;
+  for (const n of ws.notes.filter(matches)) (by[Due.lane(n.due?.target)] ||= []).push(n);
   keepScroll(main, () => {
-    main.innerHTML = `<div class="vwrap">${vbar(`<span class="hint">Drop a card on a lane to give it that due.</span>
-      <span class="spacer"></span>${doneHidden ? `<span class="hint">${doneHidden} done not shown</span>` : ""}${optCheck("agendaDone", false, "Show done")}`)}
+    main.innerHTML = `<div class="vwrap">
       <div class="lanes">${AGENDA.filter(l => agendaLaneLive(l) && (l.key !== "overdue" || by.overdue?.length)).map(l => laneHtml({
         key: l.key, title: l.label, color: l.color, notes: (by[l.key] || []).sort(byDue),
         drop: l.key === "overdue" ? "" : l.set ? `Drop here: due “${l.set}”` : "Drop here to clear the due",
@@ -185,13 +181,16 @@ function renderFocus(main) {
   take("today", open.filter(n => Due.lane(n.due?.target) === "today").sort(byPlace));
   take("urgent", tag ? open.filter(n => (n.tags || []).includes(tag)).sort(byDue) : []);
   const today = Due.todayIso();
-  const doneToday = shown.filter(n => isDone(n) && n.updated && isoDay(n.updated) === today).sort((a, b) => b.updated - a.updated);
+  // done today always shows (archive: true lets done ones through whatever Show done says)
+  const doneToday = ws.notes.filter(n => isDone(n) && n.updated && isoDay(n.updated) === today && matches(n, { archive: true })).sort((a, b) => b.updated - a.updated);
   const tomorrow = open.filter(n => !seen.has(n.id) && Due.lane(n.due?.target) === "tomorrow").length;
   const total = seen.size;
   const tagOpts = ws.tags.filter(t => t.name !== "done").map(t => `<option value="${esc(t.name)}" ${t.name === tag ? "selected" : ""}>#${esc(t.name)}</option>`).join("");
-  const block = (key, title, cls, list, add = "") => list.length ? `<div class="focus-block ${cls}">
+  // Today and the tag block stay (empty) while there's anything to drag onto them;
+  // dropping a card there makes it due today or gives it the tag
+  const block = (key, title, cls, list, add = "", drop = "") => list.length || (drop && total) ? `<div class="focus-block ${cls}" data-lane="${key}" ${drop ? `data-drop="1" title="${esc(drop)}"` : ""}>
       <div class="focus-head"><h2>${title}</h2><span class="n">${list.length}</span>${add}</div>
-      <div class="focus-list">${list.map(n => vCard(n, { big: true, drag: false })).join("")}</div></div>` : "";
+      <div class="focus-list">${sortNotes(list).map(n => vCard(n, { big: true })).join("") || `<div class="lane-empty">Nothing here</div>`}</div></div>` : "";
   keepScroll(main, () => {
     main.innerHTML = `<div class="vwrap focus">
       ${vbar(`<span class="focus-sum">${total ? `<b>${total}</b> to do` : "All clear"}${doneToday.length ? ` · <b>${doneToday.length}</b> done today` : ""}</span>
@@ -199,14 +198,25 @@ function renderFocus(main) {
         <span class="spacer"></span>
         <label class="vopt" title="Tasks with this tag are in Focus whatever their due">Also tagged <select data-vopt="focusTag"><option value="">(none)</option>${tagOpts}</select></label>`)}
       ${block("overdue", "Overdue", "is-overdue", lanes.overdue)}
-      ${block("today", "Today", "is-today", lanes.today, addBtn(newTaskTitle(" due today"), `data-due="today"`))}
-      ${tag ? block("urgent", `Tagged #${esc(tag)}`, "is-tag", lanes.urgent, addBtn(newTaskTitle(` tagged #${tag}`), `data-tag="${esc(tag)}"`)) : ""}
+      ${block("today", "Today", "is-today", lanes.today, addBtn(newTaskTitle(" due today"), `data-due="today"`), "Drop here: due today")}
+      ${tag ? block("urgent", `Tagged #${esc(tag)}`, "is-tag", lanes.urgent, addBtn(newTaskTitle(` tagged #${tag}`), `data-tag="${esc(tag)}"`), `Drop here: tag it #${tag}`) : ""}
       ${total ? "" : `<div class="focus-clear">${ICON.check}<div><b>Nothing overdue, due today${tag ? ` or tagged #${esc(tag)}` : ""}.</b>
         <div class="muted">${tomorrow ? `${tomorrow} task${tomorrow === 1 ? " is" : "s are"} due tomorrow — see the Agenda.` : "Enjoy it."}</div></div></div>`}
       ${doneToday.length ? `<div class="focus-block is-done-today"><div class="focus-head"><h2>Done today</h2><span class="n">${doneToday.length}</span></div>
         <div class="focus-done">${doneToday.map(n => rowHtml(n, { showBoard: true })).join("")}</div></div>` : ""}
     </div>`;
   });
+}
+function dropFocus(n, lane) {
+  if (lane.dataset.lane === "today") {
+    if (Due.lane(n.due?.target) === "today") return false;
+    n.due = { ...Due.parse("today"), set: Due.todayIso() };
+    return true;
+  }
+  const tag = vopt("focusTag", "urgent");
+  if (lane.dataset.lane !== "urgent" || !tag || (n.tags || []).includes(tag)) return false;
+  (n.tags ||= []).push(tag);
+  return true;
 }
 const isoDay = sec => { const d = new Date(sec * 1000); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
 
@@ -229,14 +239,13 @@ function renderTags(main) {
   const untagged = open.filter(n => !(n.tags || []).some(x => x !== "done"));
   cols.push(laneHtml({ key: "none", title: "No tag", color: "var(--border-strong)", notes: untagged, drop: "Drop here to remove its tags", hint: "Every open task has a tag",
     extra: addBtn(newTaskTitle(" with no tag")) }));
-  if (ui.tags.done !== -1) {
+  if (ui.showDone) {
     const done = shown.filter(isDone);
     cols.push(laneHtml({ key: "done", title: "Done", color: "var(--ok)", notes: done, drop: "Drop here to mark it done (urgent and waiting tags are removed)",
       foldKey: "tags:done", foldDefault: true, hint: "Nothing done yet" }));
   }
   keepScroll(main, () => {
-    main.innerHTML = `<div class="vwrap">${vbar(`<span class="hint">A task with several tags shows in each of their columns. Drag a card to another column to swap the tag; hold <b>Ctrl</b> while dropping to add it instead.</span>`)}
-      <div class="lanes">${cols.join("")}</div></div>`;
+    main.innerHTML = `<div class="vwrap"><div class="lanes">${cols.join("")}</div></div>`;
   });
 }
 function dropTags(n, lane, sub, e) {
@@ -282,7 +291,7 @@ function renderSections(main) {
       const folded = isFolded(fk);
       return `<div class="lane-sub ${folded ? "folded" : ""}" data-sub="${b.id}" style="--pc:${b.color || "var(--border)"}" title="Drop here: move it to “${esc(c.name)}” on ${esc(b.name)}">
         <div class="sub-head" data-fold="${esc(fk)}"><span class="arrow">${ICON.chevron}</span><span class="dot"></span><span class="nm">${esc(b.name)}</span><span class="n">${list.length}</span>${addBtn(`Add a task to “${c.name}” on ${b.name}`, `data-board="${b.id}" data-sec="${esc(c.key)}"`)}</div>
-        ${folded ? "" : `<div class="sub-body">${list.map(n => vCard(n, { showBoard: false, showSection: false })).join("") || `<div class="lane-empty">Empty</div>`}</div>`}
+        ${folded ? "" : `<div class="sub-body">${sortNotes(list).map(n => vCard(n, { showBoard: false, showSection: false })).join("") || `<div class="lane-empty">Empty</div>`}</div>`}
       </div>`;
     }).join("");
     return laneHtml({ key: c.key, title: c.name, notes, body, color: "var(--accent)",
@@ -291,8 +300,7 @@ function renderSections(main) {
         + addBtn(newTaskTitle(` to “${c.name}”`), `data-sec="${esc(c.key)}" data-secname="${esc(c.name)}"`) });
   }).join("");
   keepScroll(main, () => {
-    main.innerHTML = `<div class="vwrap">${vbar(`<span class="hint">Sections with the same name on different boards, side by side. Drag a card onto another section to move it there.</span>`)}
-      <div class="lanes">${lanes || `<div class="lane-empty">No tasks match the filters.</div>`}</div></div>`;
+    main.innerHTML = `<div class="vwrap"><div class="lanes">${lanes || `<div class="lane-empty">${noTasksText()}</div>`}</div></div>`;
   });
 }
 function dropSections(n, lane, sub) {
@@ -375,7 +383,7 @@ function renderBookmarks(main) {
   }).join("");
   const any = ws.boards.some(b => !asleep(b) && (b.bookmarks || []).length);
   keepScroll(main, () => {
-    main.innerHTML = `<div class="vwrap bmv">${vbar(`<span class="hint">Every board's links, with the tasks linked to each.</span><span class="spacer"></span>
+    main.innerHTML = `<div class="vwrap bmv">${vbar(`<span class="spacer"></span>
         ${optCheck("bmNotes", true, "Show tasks")}${optCheck("bmOnlyLinked", false, "Only links with tasks")}`)}
       ${blocks || (any ? `<div class="lane-empty">No links match.</div>` : emptyHtml("No links yet", "Add them from the <b>Links</b> fold-out at the top of each board in the <b>Board</b> view."))}
     </div>`;
@@ -404,7 +412,7 @@ function renderList(main) {
     </section>`;
   }).join("");
   keepScroll(main, () => {
-    main.innerHTML = `<div class="vwrap list">${blocks || `<div class="lane-empty">No tasks match the filters.</div>`}</div>`;
+    main.innerHTML = `<div class="vwrap list">${blocks || `<div class="lane-empty">${noTasksText()}</div>`}</div>`;
   });
 }
 
@@ -414,8 +422,8 @@ function renderList(main) {
 // drawn on its own; a pair shows when either note passes the filters.
 
 function renderGraph(main) {
-  const showDone = vopt("graphDone", true);
-  const live = n => !asleep(boardOf(n)) && (showDone || !isDone(n));
+  if (noBoardsYet()) { main.innerHTML = noBoardsMsg(); return; }
+  const live = n => !asleep(boardOf(n)) && (ui.showDone || !isDone(n));
   const all = [];
   for (const n of ws.notes) if (live(n)) for (const d of depsOf(n)) if (live(d)) all.push([d, n]);
   const edges = all.filter(([a, b]) => matches(a) || matches(b));
@@ -477,9 +485,7 @@ function renderGraph(main) {
     ? `<div class="lane-empty">No dependencies yet. Open a task and use <b>+ depends on</b>, or right-click a task › Depends on…</div>`
     : `<div class="lane-empty">No dependencies match the filters.</div>`;
   keepScroll(main, () => {
-    main.innerHTML = `<div class="vwrap graph">
-      ${vbar(`${optCheck("graphDone", true, "show done tasks")}<span class="spacer"></span><span class="hint">prerequisites on the left · an arrow points to the task that waits</span>`)}
-      ${html || empty}</div>`;
+    main.innerHTML = `<div class="vwrap graph">${html || empty}</div>`;
   });
   drawGraphEdges(main);
 }
@@ -491,6 +497,8 @@ function graphNode(n) {
     ${whereHtml(n)}
     <div class="title">${esc(n.title || "(untitled)")}</div>
     <div class="meta">${depBadge(n)}${taskBadge(n)}${dueBadge(n)}${tagPills(n)}</div>
+    ${attachRow(n)}
+    ${taskBar(n)}
   </div>`;
 }
 
@@ -649,7 +657,7 @@ function renderActivity(main) {
       <span class="spacer"></span>
       <span class="hint">${plural(active, "active day")}${best > 1 ? ` · longest streak ${best} days` : ""}${bestDay ? ` · best ${shortDate(bestDay)} (${max})` : ""}</span>`)}
       <div class="act-card">${grid}
-        <div class="act-foot"><span class="hint">Tasks and subtasks done each day${filtersActive() ? ", for the tasks the filters show" : ""}.</span><span class="spacer"></span>
+        <div class="act-foot"><span class="spacer"></span>
           <span class="act-legend">Less${[0, 1, 2, 3, 4].map(l => `<span class="act-c l${l}"></span>`).join("")}More</span></div>
       </div>
       ${dayHtml}
@@ -668,7 +676,7 @@ const VIEWS = {
   activity: { render: renderActivity },
   graph: { render: renderGraph },
   agenda: { render: renderAgenda, drop: dropAgenda },
-  focus: { render: renderFocus },
+  focus: { render: renderFocus, drop: dropFocus },
   tags: { render: renderTags, drop: dropTags },
   sections: { render: renderSections, drop: dropSections },
   bookmarks: { render: renderBookmarks },
@@ -705,13 +713,13 @@ $("#main").addEventListener("change", e => {
 
 // dragging cards between lanes (the card drag itself starts in app.js)
 $("#main").addEventListener("dragstart", e => {
-  if (drag?.kind === "note" && VIEWS[ui.view]) drag.fromLane = e.target.closest?.(".lane")?.dataset.lane || "";
+  if (drag?.kind === "note" && VIEWS[ui.view]) drag.fromLane = e.target.closest?.("[data-lane]")?.dataset.lane || "";
 });
 // the lane (and in Sections, the board block) a card would land in: the one
 // under the pointer, or the nearest one when the pointer is in a gap
 function laneTarget(e) {
   if (!drag || drag.kind !== "note" || !VIEWS[ui.view]?.drop) return null;
-  const lane = e.target.closest(".lane[data-drop]") || nearestEl($$("#main .lane[data-drop]"), e.clientX, e.clientY);
+  const lane = e.target.closest("[data-lane][data-drop]") || nearestEl($$("#main [data-lane][data-drop]"), e.clientX, e.clientY);
   if (!lane) return null;
   let sub = e.target.closest(".lane-sub");
   if (sub && !lane.contains(sub)) sub = null;
@@ -762,7 +770,7 @@ $("#main").addEventListener("dragstart", e => {
 
 // where a dragged bookmark/folder would land: { el, mark, board, t } or null
 function bmvTarget(e) {
-  if (ui.view !== "bookmarks" || !drag || (drag.kind !== "bm" && drag.kind !== "bmf")) return null;
+  if (ui.view !== "bookmarks" || !drag || (drag.kind !== "bm" && drag.kind !== "bmf") || taskDropEl(e)) return null;
   const boardEl = e.target.closest(".bmv-board") || nearestEl($$("#main .bmv-board"), e.clientX, e.clientY);
   if (!boardEl) return null;
   const dst = boardById(boardEl.dataset.board);

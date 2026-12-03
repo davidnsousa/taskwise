@@ -62,21 +62,23 @@ an hour. To update, run `git pull` and then `./install.sh` again.
 - Each task has a ⋯ button with the same menu as its right-click; on boards a card shows its whole text
 - The task panel shows the Markdown with a rendered preview under it that folds away
 - A bar over the text adds checkboxes, lists, headings, bold, italic, strikethrough, links, code and quotes (Ctrl+B and Ctrl+I work too)
-- Sort the tasks from the filter bar: manual, due date, title, newest, oldest or recently edited
+- Sort the tasks from the filter bar: manual, due date, title, newest, oldest or recently edited (Table sorts by its column headers, so the picker hides there)
 - Six themes from dark to light (Midnight, Dim, Dusk, Mist, Paper, Light), picked from the button next to Settings
 - The `waiting` tag asks what the task waits for, and shows it on the card
 - Due dates in plain words, shown relative to today, or a specific day picked from a calendar (“pick a day…” in the task panel and the right-click menu)
 - Filters by search, due date, board, section and tag
+- **Show done** in the filter bar shows done tasks in the other views too; it starts off. Board keeps them in each board's Archive, Activity always counts them, and Focus always lists what got done today
 - Tasks can depend on other tasks; the Graph view draws who waits on whom
 - Each board has a folded Archive: done tasks go there, and any task can be archived
 
 **Views**
-- Board, List, Table, Agenda, Focus, Tags, Sections, Links, Graph, Activity and Contacts
+- Board, List, Table, Agenda, Focus, Tags, Sections, Graph, Activity, Links and Contacts, on the keys 1 to 9, 0 and C. Each button shows its key, like Board (1); Settings can hide them
+- Drag a card onto another lane to change it: in Agenda its due, in Tags its tag, in Sections its section, in Focus onto Today (due today) or the tag block (adds the tag)
 - Activity: a year of squares, one per day, shaded by tasks and subtasks done; click a day to see what they were
 
 **Links**
 - Web links and local files on each board, in nested folders
-- Drag a link onto a task on any board to attach it
+- Drag a link onto a task (a card, a List row or a Table row, in any view) to attach it. A link, contact or list already on a task can be dragged onto another task to add it there too
 - Every link has a menu from its ⋯ or a right-click, links typed in a task's text included
 
 **Contacts**

@@ -50,7 +50,7 @@ const ICON = {
 let ws = { groups: [], boards: [], notes: [], tags: [] };   // the whole board.json
 let rev = null;
 let settings = {};
-const DEFAULT_UI = { view: "board", q: "", tags: {}, due: "all", board: "", section: "", bookmark: null, sort: { key: "due", dir: 1 }, order: "manual", vopt: {} };
+const DEFAULT_UI = { view: "board", q: "", tags: {}, due: "all", board: "", section: "", bookmark: null, sort: { key: "due", dir: 1 }, order: "manual", showDone: false, vopt: {} };
 let ui = structuredClone(DEFAULT_UI);
 
 // ---------- server ----------
@@ -148,7 +148,7 @@ function setStatus(text, err = false) {
 
 let settingsTimer = null;
 function saveSettings() {
-  settings.ui = { view: ui.view, q: ui.q, tags: ui.tags, due: ui.due, board: ui.board, section: ui.section, sort: ui.sort, order: ui.order, vopt: ui.vopt };
+  settings.ui = { view: ui.view, q: ui.q, tags: ui.tags, due: ui.due, board: ui.board, section: ui.section, sort: ui.sort, order: ui.order, showDone: ui.showDone, vopt: ui.vopt };
   clearTimeout(settingsTimer);
   settingsTimer = setTimeout(() => api("PUT", "/api/settings", settings), 400);
 }
@@ -173,7 +173,10 @@ function applyLook() {
   document.documentElement.style.setProperty("--ui-scale", settings.scale || 1);
   document.documentElement.style.setProperty("--col-min", `${settings.colMin || 280}px`);
   document.body.classList.toggle("sidebar-open", !!settings.sidebar);
+  document.body.classList.toggle("view-keys", settings.viewKeys !== false);
 }
+// each view button says its key, "Board (1)"; Settings can hide them
+$$("#viewSeg button[data-key]").forEach(b => b.insertAdjacentHTML("beforeend", `<span class="vkey"> (${b.dataset.key.toUpperCase()})</span>`));
 
 function toast(html, ms = 5000) {
   const t = $("#toast");
@@ -363,10 +366,13 @@ function ensureTags(names) {
 
 // ---------- filtering ----------
 
+// archive: true is for the places that show done and archived tasks
+// whatever Show done says (a board's Archive, Activity, Focus's Done today)
 function matches(n, { archive = false } = {}) {
   const b = boardOf(n);
   if (asleep(b)) return false;
   if (n.archived && archive !== true) return false;
+  if (isDone(n) && !ui.showDone && archive !== true) return false;
   if (ui.board && n.boardId !== ui.board) return false;
   if (ui.section && sectionKey(sectionName(n)) !== ui.section) return false;
   if (ui.bookmark && !(n.links || []).includes(ui.bookmark)) return false;
@@ -405,6 +411,17 @@ function sortNotes(list) {
   return list.map((n, i) => ({ n, i })).sort((a, b) => isDone(a.n) - isDone(b.n) || cmp(a.n, b.n) || a.i - b.i).map(x => x.n);
 }
 
+// one wording for a view with nothing to show
+function noTasksText() {
+  if (!awakeNotes().length) return "No tasks yet.";
+  if (filtersActive()) return "No tasks match the filters.";
+  return "No open tasks.";
+}
+
+// the views that each part of the filter bar does something on
+const SORT_VIEWS = ["board", "list", "agenda", "focus", "tags", "sections"];
+const DONE_VIEWS = ["list", "table", "agenda", "tags", "sections", "graph", "bookmarks"];
+
 const filtersActive = () => ui.q || ui.due !== "all" || ui.board || ui.section || ui.bookmark || Object.keys(ui.tags).length;
 
 function boardOptions(selected, { includeAll = false, allowAsleep = false } = {}) {
@@ -439,12 +456,15 @@ function renderFilters() {
   $("#sectionFilter").value = ui.section;
 
   const used = new Set(awakeNotes().flatMap(n => n.tags || []));
-  $("#tagFilters").innerHTML = ws.tags.filter(t => used.has(t.name) || ui.tags[t.name]).map(t => {
+  $("#sortPick").hidden = !SORT_VIEWS.includes(ui.view);
+  $("#showDone").checked = !!ui.showDone;
+  $("#showDoneWrap").hidden = !DONE_VIEWS.includes(ui.view);
+  $("#tagFilters").innerHTML = ws.tags.filter(t => t.name !== "done" && (used.has(t.name) || ui.tags[t.name])).map(t => {
     const mode = ui.tags[t.name];
     const cls = mode === 1 ? "inc" : mode === -1 ? "exc" : "";
     const title = mode === 1 ? "showing only tasks with this tag - click to hide them instead" : mode === -1 ? "hiding tasks with this tag - click to clear" : "click: only tasks with this tag";
     return `<button class="ftag ${cls}" data-tag="${esc(t.name)}" style="--tc:${t.color}" title="${title}"><span class="sw"></span>${esc(t.name)}</button>`;
-  }).join("") || `<span class="hint">tags you add to tasks show up here as filters</span>`;
+  }).join("") || `<span class="hint">Tags you add to tasks show up here as filters</span>`;
 
   const chips = [];
   if (ui.bookmark) {
@@ -457,7 +477,8 @@ function renderFilters() {
   $$("#viewSeg button").forEach(b => b.classList.toggle("on", b.dataset.view === ui.view));
 }
 function renderCounts() {
-  const awake = awakeNotes();
+  // done tasks only count while Show done is on (Board keeps them in its Archive)
+  const awake = awakeNotes().filter(n => ui.showDone || !isDone(n));
   const shown = awake.filter(matches).length;
   $("#count").textContent = filtersActive() ? `${shown} of ${awake.length} tasks` : `${awake.length} tasks`;
   $("#clearFilters").style.display = filtersActive() ? "" : "none";
@@ -474,6 +495,7 @@ $("#search").addEventListener("input", e => { ui.q = e.target.value; saveSetting
 $("#dueFilter").onchange = e => { ui.due = e.target.value; saveSettings(); render(); };
 $("#boardFilter").onchange = e => { ui.board = e.target.value; saveSettings(); render(); };
 $("#sortPick").onchange = e => { ui.order = e.target.value; saveSettings(); render(); };
+$("#showDone").onchange = e => { ui.showDone = e.target.checked; saveSettings(); render(); };
 $("#sectionFilter").onchange = e => { ui.section = e.target.value; saveSettings(); render(); };
 $("#tagFilters").onclick = e => {
   const b = e.target.closest(".ftag"); if (!b) return;
@@ -684,7 +706,7 @@ const tagPills = n => (n.tags || []).map(t => `<span class="pill" style="--tc:${
 // a task's links as chips, files and folders marked apart from web links
 const linkChipList = n => (n.links || []).map(id => {
   const x = bookmark(id); if (!x) return "";
-  return `<span class="lnk-wrap ${isLocal(x.b.url) ? "file" : "web"}"><a class="lnk" href="${esc(x.b.url)}" target="_blank" rel="noopener noreferrer" title="${esc(x.b.url)}">${fav(x.b.url, ICON.link)}<span>${esc(x.b.title)}</span></a><button class="lnk-more" data-lnk="${id}" data-lnk-note="${n.id}" title="Link menu" draggable="false">${ICON.more}</button></span>`;
+  return `<span class="lnk-wrap ${isLocal(x.b.url) ? "file" : "web"}" draggable="true" data-chip-lnk="${id}" title="Drag onto another task to add it there too"><a class="lnk" href="${esc(x.b.url)}" target="_blank" rel="noopener noreferrer" title="${esc(x.b.url)}">${fav(x.b.url, ICON.link)}<span>${esc(x.b.title)}</span></a><button class="lnk-more" data-lnk="${id}" data-lnk-note="${n.id}" title="Link menu" draggable="false">${ICON.more}</button></span>`;
 }).filter(Boolean);
 const linkChips = n => linkChipList(n).join("");
 
@@ -1125,6 +1147,16 @@ function toggleDone(n) {
 
 let drag = null;   // { kind: "note"|"bm", id, from }
 $("#main").addEventListener("dragstart", e => {
+  // a link, contact or list on a task: dragged onto another task, it's added there too
+  const chip = e.target.closest?.(".lnk-wrap[data-chip-lnk], .ct-wrap[data-ct]");
+  if (chip) {
+    const from = chip.closest("[data-note]")?.dataset.note;
+    drag = chip.dataset.chipLnk ? { kind: "chip-lnk", id: chip.dataset.chipLnk, from } : { kind: "chip-ct", id: chip.dataset.ct, from };
+    e.stopPropagation();
+    e.dataTransfer.effectAllowed = "copyLink";
+    e.dataTransfer.setData("text/plain", drag.id);
+    return;
+  }
   const card = e.target.closest?.(".card");
   const li = e.target.closest?.("li[data-bm]");
   const fl = e.target.closest?.("li.bm-folder");
@@ -1146,8 +1178,33 @@ function clearDropMarks() {
   $$(".bm-drop-into").forEach(x => x.classList.remove("bm-drop-into"));
   $$(".link-drop").forEach(x => x.classList.remove("link-drop"));
 }
-// a link dragged from a board's Links onto a note card (on any board) links it there
-const linkDropCard = e => (drag?.kind === "bm" ? e.target.closest?.(".card[data-note]") : null);
+// a link dragged from Links, or a link, contact or list dragged off a task,
+// onto a task (card, List row or Table row, in any view) is added to it
+const ATTACH_DRAGS = ["bm", "chip-lnk", "chip-ct"];
+const taskDropEl = e => {
+  if (!ATTACH_DRAGS.includes(drag?.kind)) return null;
+  const el = e.target.closest?.("#main .card[data-note], #main .crow[data-note], #main tr.row[data-note]");
+  return el && el.dataset.note !== drag.from ? el : null;
+};
+const linkDropCard = taskDropEl;
+// add what's being dragged to task n; the toast says what happened
+function attachDragged(n) {
+  if (drag.kind === "chip-ct") {
+    const it = ctItem(drag.id); if (!it) return;
+    n.contacts ||= [];
+    if (n.contacts.includes(drag.id)) { toast(`“${esc(n.title || "This task")}” already has “${esc(ctLabel(it))}”.`); return; }
+    n.contacts.push(drag.id);
+    toast(`Added “${esc(ctLabel(it))}” to “${esc(n.title || "task")}”.`);
+  } else {
+    const x = bookmark(drag.id); if (!x) return;
+    n.links ||= [];
+    if (n.links.includes(x.b.id)) { toast(`“${esc(n.title || "This task")}” already links “${esc(x.b.title)}”.`); return; }
+    n.links.push(x.b.id);
+    toast(`Linked “${esc(x.b.title)}” to “${esc(n.title || "task")}”.`);
+  }
+  n.updated = nowSec();
+  save(); render();
+}
 function cardAfter(container, y) {
   // the first card whose middle is below the pointer: drop goes before it
   return [...container.querySelectorAll(":scope > .card:not(.dragging)")].find(c => { const r = c.getBoundingClientRect(); return y < r.top + r.height / 2; }) || null;
@@ -1200,7 +1257,8 @@ document.addEventListener("dragover", e => {
 $("#main").addEventListener("dragover", e => {
   if (!drag) return;
   const lc = linkDropCard(e);
-  if (lc) { e.preventDefault(); e.dataTransfer.dropEffect = "link"; clearDropMarks(); lc.classList.add("link-drop"); return; }
+  if (lc) { e.preventDefault(); e.dataTransfer.dropEffect = drag.kind === "bm" ? "link" : "copy"; clearDropMarks(); lc.classList.add("link-drop"); return; }
+  if (drag.kind === "chip-lnk" || drag.kind === "chip-ct") return;
   const col = dropCol(e);
   if (!col) return;
   if (drag.kind === "sec" && drag.id === "" && col.dataset.board !== drag.from) { clearDropMarks(); return; }   // General stays on its board
@@ -1234,16 +1292,13 @@ $("#main").addEventListener("drop", e => {
   const lc = linkDropCard(e);
   if (lc) {
     e.preventDefault();
-    const n = note(lc.dataset.note), x = bookmark(drag.id);
-    drag = null; clearDropMarks();
-    if (!n || !x) return;
-    n.links ||= [];
-    if (n.links.includes(x.b.id)) { toast(`“${esc(n.title || "This task")}” already links “${esc(x.b.title)}”.`); return; }
-    n.links.push(x.b.id); n.updated = nowSec();
-    save(); render();
-    toast(`Linked “${esc(x.b.title)}” to “${esc(n.title || "task")}”.`);
+    const n = note(lc.dataset.note);
+    clearDropMarks();
+    if (n) attachDragged(n);
+    drag = null;
     return;
   }
+  if (drag.kind === "chip-lnk" || drag.kind === "chip-ct") { drag = null; clearDropMarks(); return; }
   const col = dropCol(e);
   if (!col) return;
   e.preventDefault();
@@ -1644,9 +1699,9 @@ document.addEventListener("keydown", e => {
   const o = $(".overlay");
   if (e.key === "Escape" && o) { e.preventDefault(); o._close?.(); return; }
   if (e.key === "/" && !o && !e.target.matches("input, textarea, select")) { e.preventDefault(); $(ui.view === "contacts" ? "#ctSearch" : "#search").focus(); }
-  // 1-9 and 0 pick a view (each button's data-key)
-  if (/^[0-9]$/.test(e.key) && !o && !e.ctrlKey && !e.metaKey && !e.altKey && !e.target.matches("input, textarea, select, [contenteditable]")) {
-    const b = $(`#viewSeg button[data-key="${e.key}"]`);
+  // 1-9, 0 and C pick a view (each button's data-key)
+  if (/^[0-9c]$/i.test(e.key) && !o && !e.ctrlKey && !e.metaKey && !e.altKey && !e.target.matches("input, textarea, select, [contenteditable]")) {
+    const b = $(`#viewSeg button[data-key="${e.key.toLowerCase()}"]`);
     if (b) { ui.view = b.dataset.view; saveSettings(); render(); }
   }
 });
@@ -2537,7 +2592,7 @@ function renderTable(main) {
         <td class="dim">${ago(n.updated)}</td>
         <td class="dim">${ago(n.created)}</td></tr>`;
     }).join("")}</tbody></table>
-    ${rows.length ? "" : `<div class="table-empty">${ws.notes.length ? "No tasks match the filters." : "No tasks yet."}</div>`}
+    ${rows.length ? "" : `<div class="table-empty">${noTasksText()}</div>`}
     ${ws.boards.some(b => !asleep(b)) ? `<button class="ghost table-add" data-act="new-task" title="${esc(typeof newTaskTitle === "function" ? newTaskTitle() : "Add a task")}">${ICON.plusSm} New task</button>` : ""}</div>`;
 }
 
@@ -2564,6 +2619,7 @@ async function openSettings() {
       <label class="f" style="flex:1">Text size <input type="range" id="sScale" min="0.85" max="1.5" step="0.05"></label>
       <label class="f" style="flex:1" title="Boards are never narrower than this; they stretch to fill the row and wrap onto a new row when they don't fit">Board width (minimum) <input type="range" id="sColMin" min="200" max="480" step="10"></label>
     </div>
+    <label class="muted"><input type="checkbox" id="sViewKeys"> Show each view's key next to its name, like Board (1)</label>
     <div class="section-f"><span class="lbl">Email</span>
       <div class="row"><label class="f" style="flex:1">Email with<select id="sEmail">${EMAIL_APPS.map(a => `<option value="${a.id}">${a.name}</option>`).join("")}</select></label></div>
       <div class="muted">Used by <b>New email</b> on contacts and lists: it opens a new message to them in this app.</div>
@@ -2617,6 +2673,8 @@ async function openSettings() {
     if (e.target.closest("#sElReset")) { setEmailLinks(emailApp().id, null); renderEmailLinks(); }
   });
   $("#sScale", o).oninput = e => { settings.scale = +e.target.value; applyLook(); saveSettings(); };
+  $("#sViewKeys", o).checked = settings.viewKeys !== false;
+  $("#sViewKeys", o).onchange = e => { settings.viewKeys = e.target.checked; applyLook(); saveSettings(); };
   $("#sColMin", o).value = settings.colMin || 280;
   $("#sColMin", o).oninput = e => { settings.colMin = +e.target.value; applyLook(); saveSettings(); };
   o._close = () => { closeModal(); render(); };
@@ -2720,6 +2778,7 @@ setInterval(() => { if (Due.todayIso() !== lastDay) { lastDay = Due.todayIso(); 
   const { data } = await api("GET", "/api/settings");
   settings = data || {};
   ui = { ...structuredClone(DEFAULT_UI), ...(settings.ui || {}), bookmark: null };
+  delete ui.tags.done;   // a "done" tag filter from before Show done
   ui.vopt ||= {};
   if (!$(`#viewSeg [data-view="${ui.view}"]`)) ui.view = "board";
   delete ui.project;

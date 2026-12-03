@@ -1220,3 +1220,15 @@ button.act-c:hover { outline: 1px solid var(--border-strong); outline-offset: 1p
 .email-links .el-foot { display: flex; align-items: center; gap: 10px; }
 .email-links .el-foot .hint { flex: 1; }
 .email-links code { font-size: 0.92em; }
+
+/* the filter bar hides what a view has no use for (sort, Show done) */
+#filters [hidden] { display: none !important; }
+#filters .vopt { white-space: nowrap; }
+/* a view's key next to its name, "Board (1)"; Settings can hide them */
+.vkey { color: var(--faint); font-weight: 450; }
+body:not(.view-keys) .vkey { display: none; }
+/* Focus's Today and tag blocks take dropped cards */
+.focus-block.drag-over-col { border-radius: 12px; box-shadow: 0 0 0 2px var(--accent); }
+/* links, contacts and lists on a task can be dragged onto another task */
+.lnk-wrap[draggable="true"], .ct-wrap[draggable="true"] { cursor: grab; }
+.crow.link-drop, tr.row.link-drop { outline: 2px solid var(--accent); outline-offset: -2px; }

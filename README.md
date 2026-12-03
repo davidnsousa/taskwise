@@ -54,6 +54,7 @@ an hour. To update, run `git pull` and then `./install.sh` again.
 
 **Tasks**
 - Add with the + on any section; the new task opens straight in the task panel
+- Other views have a + too, and the new task gets what its place stands for: an Agenda lane its due, a Tags column its tag, a Sections block its board and section, a List heading its board; Focus adds tasks due today, and Table has a New task button. When the place doesn't name a board, the task goes on the board the filter picks, or else the one you last added a task to
 - Tasks are Markdown with a `# Title` first line, rendered on the cards; `- [ ]` checkboxes are subtasks, and two or more show as a `2/5` chip (green once all are done) and a green progress bar along the card
 - A badge at the top right shows one number for what you got done today, tasks and subtasks together; click it to see which ones; it lights up on your best day of the week
 - Ticked subtasks leave the text: ticking a box (on a card or in the panel's preview) moves it to the task's done list, saved with the day it was ticked, so the editor only holds what is still open. A box ticked by typing `[x]` moves when the panel closes. A ticked one with open subtasks under it stays until they are done

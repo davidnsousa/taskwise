@@ -1056,6 +1056,7 @@ $("#main").addEventListener("click", e => {
   if (e.target.closest("a")) return;   // links open normally
   switch (act) {
     case "sec-add": e.stopPropagation(); newNote(b, sec ? sec.id : null); return;
+    case "new-task": newTaskFrom({}); return;
     case "board-menu": boardMenu(b, e.target.closest("button")); return;
     case "group-menu": groupMenu(g, e.target.closest("button")); return;
     case "sec-menu": e.stopPropagation(); sectionMenu(b, sec, e.target.closest("button")); return;
@@ -1098,15 +1099,17 @@ $("#main").addEventListener("dblclick", e => {
   if (sn && !sn.closest(".section.general")) { const b = boardById(sn.closest(".column").dataset.board); renameInline(sn, section(b, sn.closest(".section").dataset.section)); }
 });
 // a new, empty note at the top of a section, opened in the note panel;
-// closed while still empty, it's dropped again
-function newNote(b, sectionId) {
+// closed while still empty, it's dropped again. preset: tags or a due the
+// place it was added from gives it (an Agenda lane, a Tags column…)
+function newNote(b, sectionId, preset = {}) {
   const sec = section(b, sectionId);
   if (sec) sec.collapsed = false; else b.generalCollapsed = false;
-  const n = { id: uid(), boardId: b.id, sectionId, title: "", body: "", tags: [], due: null, links: [], created: nowSec(), updated: nowSec() };
+  const n = { id: uid(), boardId: b.id, sectionId, title: "", body: "", tags: [], due: null, links: [], created: nowSec(), updated: nowSec(), ...preset };
   placeAtStart(n);
   save();
   render();
-  openNote(n, { fresh: true });
+  // a task tagged waiting asks what for, as it does when tagged later
+  openNote(n, { fresh: true, panel: (n.tags || []).includes(WAITING) ? "waiting" : null });
 }
 
 function toggleDone(n) {
@@ -2355,7 +2358,10 @@ function openNote(n, { panel = null, fresh = false } = {}) {
     } else if (go) { render(); openNote(note(go.dataset.goto)); }
   });
 
-  const isEmpty = () => !n.title.trim() && !(n.body || "").trim() && !(n.tags || []).length && !n.due && !(n.links || []).length && !(n.deps || []).length;
+  // a new task still counts as empty with only the tags or due it was made with
+  const preset = fresh ? JSON.stringify([n.tags || [], n.due || null]) : null;
+  const isEmpty = () => !n.title.trim() && !(n.body || "").trim() && !(n.links || []).length && !(n.deps || []).length
+    && JSON.stringify([n.tags || [], n.due || null]) === (preset ?? "[[],null]");
   o._close = () => {
     closeModal();
     if (takeTicks(n)) { n.updated = nowSec(); save(); }
@@ -2531,7 +2537,8 @@ function renderTable(main) {
         <td class="dim">${ago(n.updated)}</td>
         <td class="dim">${ago(n.created)}</td></tr>`;
     }).join("")}</tbody></table>
-    ${rows.length ? "" : `<div class="table-empty">${ws.notes.length ? "No tasks match the filters." : "No tasks yet — add them in the Board view."}</div>`}</div>`;
+    ${rows.length ? "" : `<div class="table-empty">${ws.notes.length ? "No tasks match the filters." : "No tasks yet."}</div>`}
+    ${ws.boards.some(b => !asleep(b)) ? `<button class="ghost table-add" data-act="new-task" title="${esc(typeof newTaskTitle === "function" ? newTaskTitle() : "Add a task")}">${ICON.plusSm} New task</button>` : ""}</div>`;
 }
 
 // ---------- settings ----------

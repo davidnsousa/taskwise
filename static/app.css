@@ -727,6 +727,11 @@ body.app-offline #offline { display: flex; }
 .lane-body { flex: 1; min-height: 0; overflow-y: auto; padding: 2px 8px 8px; display: flex; flex-direction: column; gap: 7px; }
 .lane-empty { color: var(--faint); font-size: calc(12px * var(--ui-scale)); padding: 10px 6px; text-align: center; border: 1px dashed var(--line); border-radius: 10px; }
 .lane-boards { margin-left: auto; }
+/* the + that adds a task to a lane, block or board heading, like a section's + on the Board view */
+.ghost.icon.lane-add { width: 24px; height: 24px; flex-shrink: 0; opacity: 0.6; }
+:is(.lane-head, .sub-head, .list-head, .focus-head):hover .lane-add, .lane-add:focus-visible { opacity: 1; }
+.focus-head .lane-add { align-self: center; }
+.table-add { margin-top: 10px; }
 
 /* where a card lives, shown on cards outside the Board view */
 .card .where { display: flex; align-items: center; gap: 6px; font-size: calc(11px * var(--ui-scale)); color: var(--faint); margin: -1px 26px 4px 0; font-weight: 500; min-width: 0; }

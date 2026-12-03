@@ -67,6 +67,7 @@ async function loadBoard() {
   if (status !== 200) { setStatus(data.error || "can't read board", true); return; }
   ws = data.board;
   rev = data.rev;
+  undoPast = []; undoFuture = []; undoBase = null;   // the history was of another version
   ws.groups ||= []; ws.boards ||= []; ws.notes ||= []; ws.tags ||= []; ws.contacts ||= []; ws.contactLists ||= [];
   // notes done before taskwise kept doneAt: their last edit is the best guess
   // (usually the moment they were marked done); 1 = "long ago" when unknown
@@ -98,12 +99,52 @@ async function loadBoard() {
   render();
   if (merged) toast(`Merged ${merged} duplicate link${merged === 1 ? "" : "s"} — tasks that linked them now share one.`, 7000);
   if (changed) save();
+  undoBase = JSON.stringify(ws);   // where undo stops: the board as loaded
 }
+
+// ---------- undo / redo (Ctrl+Z, Ctrl+Shift+Z or Ctrl+Y) ----------
+// Every change to the board goes through save(), which keeps the state from
+// before it. Saves less than a second apart (typing in a task, a drag) are
+// one step. Loading the board (at start, or changed on disk) starts afresh.
+const UNDO_MAX = 100;
+let undoPast = [], undoFuture = [], undoBase = null, undoAt = 0;
+function remember() {
+  const now = JSON.stringify(ws);
+  if (undoBase === null || now === undoBase) { undoBase = now; return; }
+  if (Date.now() - undoAt > 1000) {
+    undoPast.push(undoBase);
+    if (undoPast.length > UNDO_MAX) undoPast.shift();
+  }
+  undoAt = Date.now();
+  undoFuture = [];
+  undoBase = now;
+}
+function undo(redo = false) {
+  const from = redo ? undoFuture : undoPast, to = redo ? undoPast : undoFuture;
+  if (!from.length) { toast(redo ? "Nothing to redo." : "Nothing to undo."); return; }
+  to.push(undoBase);
+  undoBase = from.pop();
+  undoAt = 0;
+  ws = JSON.parse(undoBase);
+  closeMenu();
+  save(); render();
+  toast(redo ? "Redone." : "Undone.", 2000);
+}
+document.addEventListener("keydown", e => {
+  if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+  const k = e.key.toLowerCase();
+  if (k !== "z" && k !== "y") return;
+  // text fields keep their own undo; an open dialog or task works on its own copy
+  if (e.target.matches?.("input, textarea, select, [contenteditable]") || $(".overlay")) return;
+  e.preventDefault();
+  undo(k === "y" || e.shiftKey);
+});
 
 let saveTimer = null, saving = false, dirty = false;
 function save() {
   sinkDone();
   stampDone();
+  remember();
   dirty = true;
   setStatus("unsaved…");
   clearTimeout(saveTimer);

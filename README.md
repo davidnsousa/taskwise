@@ -64,6 +64,7 @@ an hour. To update, run `git pull` and then `./install.sh` again.
 - A bar over the text adds checkboxes, lists, headings, bold, italic, strikethrough, links, code and quotes (Ctrl+B and Ctrl+I work too)
 - Sort the tasks from the filter bar: manual, due date, title, newest, oldest or recently edited (Table sorts by its column headers, so the picker hides there)
 - Six themes from dark to light (Midnight, Dim, Dusk, Mist, Paper, Light), picked from the button next to Settings
+- Ctrl+Z undoes any change to your boards (tasks, links, folders, contacts, boards, sections, moves, deletes), up to 100 steps; Ctrl+Shift+Z or Ctrl+Y redoes. Changes less than a second apart, like typing in a task, are one step. In a text field, or while a task or dialog is open, Ctrl+Z is left to that. The history starts afresh when taskwise loads the board, and when it was changed on another machine
 - The `waiting` tag asks what the task waits for, and shows it on the card
 - Due dates in plain words, shown relative to today, or a specific day picked from a calendar (“pick a day…” in the task panel and the right-click menu)
 - Filters by search, due date, board, section and tag

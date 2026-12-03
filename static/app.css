@@ -804,9 +804,11 @@ body.app-offline #offline { display: flex; }
   color: var(--muted); font-size: calc(12.5px * var(--ui-scale)); font-weight: 600; user-select: none;
 }
 .bmv-folder:hover { background: var(--hover); color: var(--text); }
-.bmv-folder .bmv-add { margin-left: auto; width: 24px; height: 24px; opacity: 0; }
-.bmv-folder:hover .bmv-add, .bmv-folder .bmv-add:focus-visible { opacity: 1; }
-.bmv-head .bmv-new-folder { display: inline-flex; align-items: center; gap: 4px; color: var(--muted); font-size: calc(12px * var(--ui-scale)); }
+/* + and ⋯ on a folder or board heading, like a board's Links on the Board view */
+.bmv-add { width: 24px; height: 24px; flex-shrink: 0; opacity: 0.6; }
+.bmv-folder .bmv-add { opacity: 0; }
+.bmv-folder .bmv-add:first-of-type { margin-left: auto; }
+.bmv-folder:hover .bmv-add, .bmv-head:hover .bmv-add, .bmv-add:focus-visible { opacity: 1; }
 .bmv-folder input.rename { flex: 0 1 240px; min-width: 0; }
 .bmv-folder .fname { flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bmv-item { margin-left: calc(var(--d) * 18px); }

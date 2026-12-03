@@ -1743,52 +1743,70 @@ function addBmMenu(b, folderId, anchor) {
     <button data-m="folder">${ICON.folder} New folder</button>`, d => {
     if (d.m === "bm") editBookmark(b, null, folderId);
     if (d.m === "folder") newBmFolder(b, folderId);
-    if (d.m === "files") pickPaths("file", true).then(items => {
-      if (!items.length) return;
-      const skipped = addBookmarks(b, items, folderId);
-      openBmPath(b, folderId);
-      save(); render();
-      if (skipped) toast(skipped === items.length ? "Already in Links." : skippedMsg(skipped).trim());
-    });
+    if (d.m === "files") addBmFiles(b, folderId);
+  });
+}
+function addBmFiles(b, folderId) {
+  pickPaths("file", true).then(items => {
+    if (!items.length) return;
+    const skipped = addBookmarks(b, items, folderId);
+    openBmPath(b, folderId);
+    save(); render();
+    if (skipped) toast(skipped === items.length ? "Already in Links." : skippedMsg(skipped).trim());
   });
 }
 
-// make sure a folder (and the bookmarks list) is open so new things are visible
+// make sure a folder (and the bookmarks list) is open so new things are
+// visible. The Links view has its own folds, and adding there shouldn't
+// unfold anything on the Board view.
 function openBmPath(b, folderId) {
-  b.bookmarksOpen = true;
-  for (let f = bmFolder(b, folderId), guard = 0; f && guard < 50; f = bmFolder(b, f.parentId), guard++) f.collapsed = false;
+  const linksView = ui.view === "bookmarks";
+  if (linksView) setVopt("fold:bmb:" + b.id, false);
+  else b.bookmarksOpen = true;
+  for (let f = bmFolder(b, folderId), guard = 0; f && guard < 50; f = bmFolder(b, f.parentId), guard++) {
+    if (linksView) setVopt("fold:bmf:" + f.id, false);
+    else f.collapsed = false;
+  }
+}
+// a folder's name on screen, in the Links view or on its board
+const bmFolderNameEl = (b, f) => ui.view === "bookmarks"
+  ? $(`.bmv-board[data-board="${b.id}"] .bmv-folder[data-folder="${f.id}"] .fname`)
+  : $(`.column[data-board="${b.id}"] .bm-folder[data-folder="${f.id}"] .fname`);
+function renameBmFolder(b, f) {
+  const el = bmFolderNameEl(b, f);
+  if (!el) return;
+  if (ui.view === "bookmarks") el.parentElement.draggable = false;   // so the mouse can select text while naming it
+  renameInline(el, f);
 }
 
 function newBmFolder(b, parentId) {
   const f = { id: uid(), name: "New folder", parentId: parentId || null };
   bmFolders(b).push(f);
-  const inBookmarksView = ui.view === "bookmarks";
-  if (inBookmarksView) {
-    // that view has its own folds, and shouldn't unfold anything on the Board view
-    setVopt("fold:bmb:" + b.id, false);
-    for (let p = bmFolder(b, parentId), guard = 0; p && guard < 50; p = bmFolder(b, p.parentId), guard++) setVopt("fold:bmf:" + p.id, false);
-  } else openBmPath(b, parentId);
+  openBmPath(b, parentId);
   save(); renderMain();
-  const el = inBookmarksView
-    ? $(`.bmv-board[data-board="${b.id}"] .bmv-folder[data-folder="${f.id}"] .fname`)
-    : $(`.column[data-board="${b.id}"] .bm-folder[data-folder="${f.id}"] .fname`);
-  if (!el) return;
-  if (inBookmarksView) el.parentElement.draggable = false;   // so the mouse can select text while naming it
-  renameInline(el, f);
+  renameBmFolder(b, f);
 }
 
 function folderMenu(b, f, anchor) {
+  // folded on the board (f.collapsed), or in the Links view (its own fold)
+  const linksView = ui.view === "bookmarks";
+  const folded = linksView ? isFolded("bmf:" + f.id) : f.collapsed;
   popMenu(anchor, `
     <button data-m="rename">${ICON.edit} Rename</button>
     <button data-m="bm">${ICON.bookmark} Add link here</button>
+    <button data-m="files">${ICON.file} Add local files here…</button>
     <button data-m="sub">${ICON.folder} New subfolder</button>
-    <button data-m="fold">${f.collapsed ? ICON.unfold : ICON.fold} ${f.collapsed ? "Expand" : "Collapse"}</button>
+    <button data-m="fold">${folded ? ICON.unfold : ICON.fold} ${folded ? "Expand" : "Collapse"}</button>
     <hr><button data-m="delete" class="danger">Delete folder…</button>`, d => {
     switch (d.m) {
-      case "rename": { const el = $(`.column[data-board="${b.id}"] .bm-folder[data-folder="${f.id}"] .fname`); if (el) renameInline(el, f); break; }
+      case "rename": renameBmFolder(b, f); break;
       case "bm": editBookmark(b, null, f.id); break;
+      case "files": addBmFiles(b, f.id); break;
       case "sub": newBmFolder(b, f.id); break;
-      case "fold": f.collapsed = !f.collapsed; save(); renderMain(); break;
+      case "fold":
+        if (linksView) toggleFold("bmf:" + f.id);
+        else { f.collapsed = !f.collapsed; save(); }
+        renderMain(); break;
       case "delete": deleteBmFolder(b, f); break;
     }
   });

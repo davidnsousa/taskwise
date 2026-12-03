@@ -362,7 +362,9 @@ function renderBookmarks(main) {
       if (!inner && !showEmpty) continue;
       const fk = "bmf:" + f.id, folded = isFolded(fk);
       html += `<div class="bmv-folder ${folded ? "folded" : ""}" style="--d:${depth}" data-fold="${esc(fk)}" draggable="true" data-folder="${f.id}" data-board="${b.id}" title="drag to move the folder with everything in it">
-        <span class="grip">${ICON.grip}</span><span class="arrow">${ICON.chevron}</span>${ICON.folder}<span class="fname">${esc(f.name)}</span><span class="n">${bmCountIn(b, f.id)}</span>${showEmpty ? `<button class="ghost icon bmv-add" data-vact="new-bmf" data-board="${b.id}" data-parent="${f.id}" title="New subfolder" aria-label="New subfolder">${ICON.plus}</button>` : ""}</div>
+        <span class="grip">${ICON.grip}</span><span class="arrow">${ICON.chevron}</span>${ICON.folder}<span class="fname">${esc(f.name)}</span><span class="n">${bmCountIn(b, f.id)}</span>
+          <button class="ghost icon bmv-add" data-vact="bm-add" data-board="${b.id}" data-parent="${f.id}" title="Add a link, files or a subfolder here" aria-label="Add here" draggable="false">${ICON.plusSm}</button>
+          <button class="ghost icon bmv-add" data-vact="bmf-menu" data-board="${b.id}" data-parent="${f.id}" title="Folder menu" aria-label="Folder menu" draggable="false">${ICON.more}</button></div>
         ${folded ? "" : inner || `<div class="bmv-empty" style="--d:${depth + 1}">Empty folder</div>`}`;
     }
     for (const x of (b.bookmarks || []).filter(x => (x.folderId || null) === parentId)) html += bmRow(b, x, depth);
@@ -376,15 +378,15 @@ function renderBookmarks(main) {
       <div class="bmv-head" data-fold="${esc(fk)}"><span class="arrow">${ICON.chevron}</span><span class="dot"></span><h2>${esc(b.name)}</h2>
         <span class="hint">${esc(group(b.groupId)?.name || "")}</span>
         <span class="n">${(b.bookmarks || []).length}</span>
-        ${showEmpty ? `<button class="ghost bmv-new-folder" data-vact="new-bmf" data-board="${b.id}" title="New folder in this board">${ICON.plus} Folder</button>` : ""}</div>
-      ${folded ? "" : `<div class="bmv-body">${inner || `<div class="bmv-empty">No links — drag some here</div>`}</div>`}
+        <button class="ghost icon bmv-add" data-vact="bm-add" data-board="${b.id}" title="Add a link, files or a folder to ${esc(b.name)}" aria-label="Add">${ICON.plusSm}</button></div>
+      ${folded ? "" : `<div class="bmv-body">${inner || `<div class="bmv-empty">No links yet</div>`}</div>`}
     </section>`;
   }).join("");
   const any = ws.boards.some(b => !asleep(b) && (b.bookmarks || []).length);
   keepScroll(main, () => {
     main.innerHTML = `<div class="vwrap bmv">${vbar(`<span class="spacer"></span>
         ${optCheck("bmNotes", true, "Show tasks")}${optCheck("bmOnlyLinked", false, "Only links with tasks")}`)}
-      ${blocks || (any ? `<div class="lane-empty">No links match.</div>` : emptyHtml("No links yet", "Add them from the <b>Links</b> fold-out at the top of each board in the <b>Board</b> view."))}
+      ${blocks || (any ? `<div class="lane-empty">No links match.</div>` : noBoardsMsg())}
     </div>`;
   });
   return total;
@@ -692,7 +694,8 @@ $("#main").addEventListener("click", e => {
     e.stopPropagation();
     switch (act.dataset.vact) {
       case "done": toggleDone(note(act.closest("[data-note]").dataset.note)); return;
-      case "new-bmf": newBmFolder(boardById(act.dataset.board), act.dataset.parent || null); return;
+      case "bm-add": addBmMenu(boardById(act.dataset.board), act.dataset.parent || null, act); return;
+      case "bmf-menu": { const b = boardById(act.dataset.board); folderMenu(b, bmFolder(b, act.dataset.parent), act); return; }
       case "new-task": newTaskFrom(act.dataset); return;
     }
     return;
@@ -702,6 +705,14 @@ $("#main").addEventListener("click", e => {
   if (fold) { toggleFold(fold.dataset.fold, fold.dataset.foldDefault === "1"); renderMain(); return; }
   const row = e.target.closest(".crow");
   if (row) openNote(note(row.dataset.note));
+});
+// Links view: double-click a folder's name to rename it, as on a board
+$("#main").addEventListener("dblclick", e => {
+  if (ui.view !== "bookmarks") return;
+  const fl = e.target.closest(".bmv-folder[data-folder]");
+  if (!fl || !e.target.closest(".fname")) return;
+  const b = boardById(fl.dataset.board), f = bmFolder(b, fl.dataset.folder);
+  if (f) renameBmFolder(b, f);
 });
 $("#main").addEventListener("change", e => {
   const k = e.target.dataset?.vopt;

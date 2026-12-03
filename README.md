@@ -77,7 +77,7 @@ an hour. To update, run `git pull` and then `./install.sh` again.
 - Activity: a year of squares, one per day, shaded by tasks and subtasks done; click a day to see what they were
 
 **Links**
-- Web links and local files on each board, in nested folders
+- Web links and local files on each board, in nested folders. Add, rename and delete them from a board's Links fold-out or from the Links view: the + on a board or folder adds a link, local files or a folder there, a folder's ⋯ renames or deletes it (double-click its name to rename it too), and a link's ⋯ edits or deletes it
 - Drag a link onto a task (a card, a List row or a Table row, in any view) to attach it. A link, contact or list already on a task can be dragged onto another task to add it there too
 - Clicking (or right-clicking) a link on a task opens its details, the same way a contact does: its address or path with a copy button and where it's kept, with Open, Open containing folder (for files), Edit and Remove from task under them. In a board's Links and the Links view each link has its menu from its ⋯ or a right-click, links typed in a task's text included
 

@@ -421,8 +421,9 @@ input.rename { flex: 1; min-width: 0; height: 26px; padding: 0 8px; font-weight:
   display: inline-flex; align-items: center; gap: 5px; border-radius: 6px; padding: 0 7px 0 6px; height: 20px; font-size: calc(11px * var(--ui-scale));
   font-weight: 550; white-space: nowrap; color: color-mix(in srgb, var(--tc) 50%, var(--text));
   background: color-mix(in srgb, var(--tc) 13%, transparent);
+  max-width: 100%;   /* a long "waiting for" shrinks (to its …) inside a narrow card */
 }
-.pill::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--tc); }
+.pill::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--tc); flex-shrink: 0; }
 .pill .wf { font-weight: 450; max-width: 160px; overflow: hidden; text-overflow: ellipsis; }
 .due {
   display: inline-flex; align-items: center; gap: 4px; border-radius: 6px; padding: 0 7px; height: 20px; font-size: calc(11px * var(--ui-scale));

@@ -706,7 +706,7 @@ body.app-offline #offline { display: flex; }
 }
 .vwrap > .vbar { width: 100%; }
 .lane {
-  min-width: 0; background: var(--col); border-radius: 14px; display: flex; flex-direction: column; max-height: calc(100vh - 230px);
+  min-width: 0; background: var(--col); border-radius: 14px; display: flex; flex-direction: column;   /* as tall as its cards: the page scrolls, not the lane */
 }
 .lane.drag-over-col { box-shadow: 0 0 0 2px var(--accent); }
 .lane-head { display: flex; align-items: center; gap: 8px; padding: 12px 12px 8px; user-select: none; }
@@ -725,7 +725,7 @@ body.app-offline #offline { display: flex; }
 .lane-head .arrow, .sub-head .arrow, .bmv-head .arrow, .bmv-folder .arrow, .list-head .arrow { display: inline-flex; color: var(--faint); transform: rotate(90deg); transition: transform 0.18s; }
 .lane.folded .lane-head .arrow, .lane-sub.folded .arrow, .bmv-board.folded .bmv-head .arrow, .bmv-folder.folded .arrow, .list-board.folded .arrow { transform: none; }
 .lane.folded .lane-head { padding-bottom: 12px; }
-.lane-body { flex: 1; min-height: 0; overflow-y: auto; padding: 2px 8px 8px; display: flex; flex-direction: column; gap: 7px; }
+.lane-body { padding: 2px 8px 8px; display: flex; flex-direction: column; gap: 7px; }
 .lane-empty { color: var(--faint); font-size: calc(12px * var(--ui-scale)); padding: 10px 6px; text-align: center; border: 1px dashed var(--line); border-radius: 10px; }
 .lane-boards { margin-left: auto; }
 /* the + that adds a task to a lane, block or board heading, like a section's + on the Board view */

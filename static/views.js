@@ -116,12 +116,11 @@ function newTaskFrom(d) {
 const addBtn = (title, attrs = "") =>
   `<button class="ghost icon lane-add" data-vact="new-task" ${attrs} title="${esc(title)}" aria-label="${esc(title)}">${ICON.plusSm}</button>`;
 
-// keep the scroll position of the view and of each lane across re-renders
+// keep the scroll position of the view across re-renders (lanes grow with
+// their cards, so only the page scrolls)
 function keepScroll(main, paint) {
-  const top = main.scrollTop, left = main.scrollLeft, lanes = {};
-  $$(".lane", main).forEach(l => { lanes[l.dataset.lane] = $(".lane-body", l)?.scrollTop || 0; });
+  const top = main.scrollTop, left = main.scrollLeft;
   paint();
-  $$(".lane", main).forEach(l => { const b = $(".lane-body", l); if (b) b.scrollTop = lanes[l.dataset.lane] || 0; });
   main.scrollTop = top; main.scrollLeft = left;
 }
 const vbar = html => `<div class="vbar">${html}</div>`;

@@ -706,7 +706,9 @@ const tagPills = n => (n.tags || []).map(t => `<span class="pill" style="--tc:${
 // a task's links as chips, files and folders marked apart from web links
 const linkChipList = n => (n.links || []).map(id => {
   const x = bookmark(id); if (!x) return "";
-  return `<span class="lnk-wrap ${isLocal(x.b.url) ? "file" : "web"}" draggable="true" data-chip-lnk="${id}" title="Drag onto another task to add it there too"><a class="lnk" href="${esc(x.b.url)}" target="_blank" rel="noopener noreferrer" title="${esc(x.b.url)}">${fav(x.b.url, ICON.link)}<span>${esc(x.b.title)}</span></a><button class="lnk-more" data-lnk="${id}" data-lnk-note="${n.id}" title="Link menu" draggable="false">${ICON.more}</button></span>`;
+  // a click opens its details with every option under them, like a contact chip
+  const where = isLocal(x.b.url) ? pathOf(x.b.url) : x.b.url;
+  return `<span class="lnk-wrap ${isLocal(x.b.url) ? "file" : "web"}" draggable="true" data-chip-lnk="${id}" data-lnk="${id}" data-lnk-note="${n.id}" title="${esc(where)} · drag onto another task to add it there too"><span class="lnk">${fav(x.b.url, ICON.link)}<span>${esc(x.b.title)}</span></span></span>`;
 }).filter(Boolean);
 const linkChips = n => linkChipList(n).join("");
 
@@ -734,15 +736,31 @@ async function copyText(text) {
 // one menu for every link: a note's link chips, a board's Links list and the
 // Links view. With a note it can take the link off that note; without, it
 // deletes the link itself (both undoable).
-function linkMenu(x, anchor, n) {
+// details: a card on top with what the link is (a click on a link chip on a
+// task), laid out like a contact's
+function linkCard(x) {
+  const local = isLocal(x.b.url), where = local ? pathOf(x.b.url) : x.b.url;
+  const k = local ? "Path" : "Address";
+  const rows = [[k, local ? esc(where) : `<a href="${esc(x.b.url)}" target="_blank" rel="noopener noreferrer">${esc(where)}</a>`, where]];
+  if (x.board) rows.push(["In", esc([x.board.name, ...folderPath(x.board, x.b.folderId)].join(" › ")), null]);
+  return `<div class="ct-card lnk-card ${local ? "file" : "web"}">
+    <div class="ct-card-head"><span class="av">${fav(x.b.url, ICON.link)}</span><span class="who"><b>${esc(x.b.title)}</b>
+      <span class="u">${esc(local ? "Local file or folder" : hostOf(x.b.url))}</span></span></div>
+    <div class="ct-details">${rows.map(([key, html, copy]) => `<span class="ct-dk">${key}</span><span class="ct-dv">${html}</span>`
+      + (copy != null ? `<button class="ct-copy" data-copy="${esc(copy)}" data-copy-what="${key}" title="Copy ${key.toLowerCase()}">${ICON.copy}</button>` : "<span></span>")).join("")}</div>
+  </div>`;
+}
+function linkMenu(x, anchor, n, { details = false } = {}) {
   const local = isLocal(x.b.url);
   const ov = anchor.closest?.(".overlay");
   popMenu(anchor, `
+    ${details ? linkCard(x) : ""}
     <button data-m="open">${ICON.link} Open</button>
     ${local ? `<button data-m="reveal">${ICON.folder} Open containing folder</button>` : ""}
     ${x.board ? `<button data-m="edit">${ICON.edit} Edit…</button>` : ""}
-    <button data-m="copy">${ICON.copy} Copy ${local ? "path" : "address"}</button>
+    ${details ? "" : `<button data-m="copy">${ICON.copy} Copy ${local ? "path" : "address"}</button>`}
     ${n ? `<hr><button data-m="remove" class="danger">${ICON.x} Remove from task</button>` : x.board ? `<hr><button data-m="delete" class="danger">${ICON.x} Delete link</button>` : ""}`, d => {
+    if (d.copy != null) { copyText(d.copy).then(() => toast(`${d.copyWhat || "Text"} copied.`)); return; }
     switch (d.m) {
       case "open":
         if (local) openLocal(x.b.url);
@@ -784,18 +802,21 @@ function linkMenuFrom(el, at) {
     linkMenu(x, at, null);
     return true;
   }
-  const host = el.closest(".lnk-wrap") ? el.closest(".lnk-wrap").querySelector(".lnk-more") : el.closest("[data-bm]");
+  // a chip on a task shows its details on top, like a contact chip
+  const chip = el.closest(".lnk-wrap");
+  const host = chip || el.closest("[data-lnk], [data-bm]");
   const id = host?.dataset.lnk || host?.dataset.bm;
   const x = id && bookmark(id); if (!x) return false;
   const n = host.dataset.lnkNote ? note(host.dataset.lnkNote) : null;
-  linkMenu(x, at || host.querySelector(".lnk-more") || host, n);
+  linkMenu(x, at || host.querySelector(".lnk-more") || host, n, { details: !!chip });
   return true;
 }
+// a click on a link chip on a task, or on a ⋯ in a Links list
 document.addEventListener("click", e => {
-  const btn = e.target.closest?.(".lnk-more");
-  if (!btn) return;
+  const el = e.target.closest?.(".lnk-wrap, .lnk-more");
+  if (!el || e.target.closest(".menu")) return;
   e.preventDefault(); e.stopPropagation();
-  linkMenuFrom(btn, btn);
+  linkMenuFrom(el, el);
 }, true);
 document.addEventListener("contextmenu", e => {
   const el = linkTarget(e.target);

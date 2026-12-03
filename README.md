@@ -79,7 +79,7 @@ an hour. To update, run `git pull` and then `./install.sh` again.
 **Links**
 - Web links and local files on each board, in nested folders
 - Drag a link onto a task (a card, a List row or a Table row, in any view) to attach it. A link, contact or list already on a task can be dragged onto another task to add it there too
-- Every link has a menu from its ⋯ or a right-click, links typed in a task's text included
+- Clicking (or right-clicking) a link on a task opens its details, the same way a contact does: its address or path with a copy button and where it's kept, with Open, Open containing folder (for files), Edit and Remove from task under them. In a board's Links and the Links view each link has its menu from its ⋯ or a right-click, links typed in a task's text included
 
 **Contacts**
 - One address book for every board, in the Contacts view: people (name, email, an optional note) and lists of them. Each list has its own colour, picked in the list editor, and its chips use it. A contact can be in several lists, shown as chips on it. Drag a contact onto a list to add it there

@@ -75,6 +75,7 @@ an hour. To update, run `git pull` and then `./install.sh` again.
 **Views**
 - Board, List, Table, Agenda, Focus, Tags, Sections, Graph, Activity, Links and Contacts, on the keys 1 to 9, 0 and C. Each button shows its key, like Board (1); Settings can hide them
 - Drag a card onto another lane to change it: in Agenda its due, in Tags its tag, in Sections its section, in Focus onto Today (due today) or the tag block (adds the tag)
+- Each Agenda lane shows the days it covers under its name: Today “Fri 4 Dec”, Next week “Mon 7 – Sun 13 Dec”, Later “from Fri 1 Jan”
 - Activity: a year of squares, one per day, shaded by tasks and subtasks done; click a day to see what they were
 
 **Links**

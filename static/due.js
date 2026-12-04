@@ -187,6 +187,26 @@ const Due = (() => {
     return "later";
   }
 
+  // The days an agenda lane covers, for its header: "Fri 4 Dec",
+  // "Mon 7 – Sun 13 Dec", "from Fri 1 Jan"; "" for overdue and no due
+  function laneDates(key, now = new Date()) {
+    const today = startOfDay(now), eow = endOfWeek(today);
+    const eom = new Date(today.getFullYear(), today.getMonth() + 1, 0);
+    const day = d => `${WD_SHORT[d.getDay()][0].toUpperCase()}${WD_SHORT[d.getDay()].slice(1)} ${d.getDate()}`;
+    const one = d => `${day(d)} ${MONTHS[d.getMonth()]}`;
+    const span = (a, b) => (diffDays(b, a) <= 0 ? one(a)
+      : a.getMonth() === b.getMonth() ? `${day(a)} – ${one(b)}` : `${one(a)} – ${one(b)}`);
+    switch (key) {
+      case "today": return one(today);
+      case "tomorrow": return one(addDays(today, 1));
+      case "week": return span(addDays(today, 2), eow);
+      case "nextweek": return span(addDays(eow, diffDays(eow, today) ? 1 : 2), addDays(eow, 7));   // on a Sunday, Monday is "tomorrow"
+      case "month": return span(addDays(eow, 8), eom);
+      case "later": return `from ${one(addDays(eom > addDays(eow, 7) ? eom : addDays(eow, 7), 1))}`;
+    }
+    return "";
+  }
+
   const todayIso = () => iso(startOfDay(new Date()));
-  return { parse, pick, status, describe, inBucket, lane, todayIso };
+  return { parse, pick, status, describe, inBucket, lane, laneDates, todayIso };
 })();

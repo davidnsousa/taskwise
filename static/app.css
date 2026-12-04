@@ -1239,3 +1239,5 @@ body:not(.view-keys) .vkey { display: none; }
 .ct-card.lnk-card .av { background: var(--chip); color: var(--muted); }
 .ct-card.lnk-card.file .av { background: color-mix(in srgb, var(--file) 16%, transparent); color: var(--file); }
 .ct-card.lnk-card .av img { width: 18px; height: 18px; }
+/* the days an Agenda lane covers, under its name */
+.lane-head h2 .lane-sub-t { display: block; margin-top: 1px; font-size: calc(11.5px * var(--ui-scale)); font-weight: 450; letter-spacing: 0; color: var(--faint); overflow: hidden; text-overflow: ellipsis; }

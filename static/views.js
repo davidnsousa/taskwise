@@ -60,11 +60,11 @@ function rowHtml(n, { showBoard = false, extra = "" } = {}) {
 }
 
 // a column of cards. drop: what dropping a card here does (shown as a hint)
-function laneHtml({ key, title, color, notes, body, drop, foldKey, foldDefault = false, hint = "", extra = "" }) {
+function laneHtml({ key, title, sub = "", color, notes, body, drop, foldKey, foldDefault = false, hint = "", extra = "" }) {
   const folded = foldKey ? isFolded(foldKey, foldDefault) : false;
   return `<section class="lane ${folded ? "folded" : ""}" data-lane="${esc(key)}" ${drop ? `data-drop="1" title="${esc(drop)}"` : ""} style="--pc:${color || "var(--border-strong)"}">
     <div class="lane-head" ${foldKey ? `data-fold="${esc(foldKey)}" data-fold-default="${foldDefault ? 1 : 0}"` : ""}>
-      ${foldKey ? `<span class="arrow">${ICON.chevron}</span>` : ""}<span class="dot"></span><h2>${esc(title)}</h2><span class="n">${notes.length}</span>${extra}
+      ${foldKey ? `<span class="arrow">${ICON.chevron}</span>` : ""}<span class="dot"></span><h2>${esc(title)}${sub ? `<span class="lane-sub-t">${esc(sub)}</span>` : ""}</h2><span class="n">${notes.length}</span>${extra}
     </div>
     ${folded ? "" : `<div class="lane-body">${body ?? sortNotes(notes).map(n => vCard(n)).join("")}${!notes.length && !body ? `<div class="lane-empty">${hint || "Nothing here"}</div>` : ""}</div>`}
   </section>`;
@@ -150,7 +150,7 @@ function renderAgenda(main) {
   keepScroll(main, () => {
     main.innerHTML = `<div class="vwrap">
       <div class="lanes">${AGENDA.filter(l => agendaLaneLive(l) && (l.key !== "overdue" || by.overdue?.length)).map(l => laneHtml({
-        key: l.key, title: l.label, color: l.color, notes: (by[l.key] || []).sort(byDue),
+        key: l.key, title: l.label, sub: Due.laneDates(l.key), color: l.color, notes: (by[l.key] || []).sort(byDue),
         drop: l.key === "overdue" ? "" : l.set ? `Drop here: due “${l.set}”` : "Drop here to clear the due",
         foldKey: l.key === "none" ? "agenda:none" : "",
         extra: l.key === "overdue" ? "" : addBtn(newTaskTitle(l.set ? ` due “${l.set}”` : " with no due"), l.set ? `data-due="${esc(l.set)}"` : ""),

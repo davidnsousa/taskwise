@@ -425,6 +425,11 @@ input.rename { flex: 1; min-width: 0; height: 26px; padding: 0 8px; font-weight:
 }
 .pill::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--tc); flex-shrink: 0; }
 .pill .wf { font-weight: 450; max-width: 160px; overflow: hidden; text-overflow: ellipsis; }
+/* the cross that takes a tag off: folded away until the pill is hovered */
+.pill .tag-x { display: inline-flex; align-items: center; justify-content: center; width: 0; margin-left: -5px; overflow: hidden; opacity: 0; border-radius: 50%; flex-shrink: 0; transition: width 0.12s, margin 0.12s, opacity 0.12s; }
+.pill .tag-x svg { width: 11px; height: 11px; flex-shrink: 0; }
+.pill:hover .tag-x { width: 14px; height: 14px; margin: 0 -3px 0 0; opacity: 0.7; }
+.pill .tag-x:hover { opacity: 1; background: color-mix(in srgb, var(--tc) 25%, transparent); }
 .due {
   display: inline-flex; align-items: center; gap: 4px; border-radius: 6px; padding: 0 7px; height: 20px; font-size: calc(11px * var(--ui-scale));
   background: var(--chip); color: var(--muted); white-space: nowrap; font-weight: 550; font-variant-numeric: tabular-nums;

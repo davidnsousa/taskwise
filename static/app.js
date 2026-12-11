@@ -2199,6 +2199,14 @@ function openNote(n, { panel = null, fresh = false } = {}) {
     if (open) $(`.ne-panel[data-panel="${open}"]`, o).querySelector("input:not([style*='none']), select")?.focus();
   };
   o.addEventListener("click", e => {
+    // the cross on a tag in the header takes the tag off
+    const x = e.target.closest("[data-untag]");
+    if (x && o.contains(x)) {
+      e.preventDefault(); e.stopPropagation();
+      n.tags = (n.tags || []).filter(t => t !== x.dataset.untag);
+      touch(); renderTags(); renderMeta();
+      return;
+    }
     const b = e.target.closest("[data-open]");
     if (b && o.contains(b)) { e.preventDefault(); showPanel(b.dataset.open); }
   });
@@ -2218,7 +2226,7 @@ function openNote(n, { panel = null, fresh = false } = {}) {
       due = `<button class="due ${s.cls} ne-chip" data-open="due" title="${esc(Due.describe(n.due))}">${ICON.clock}${esc(s.label)}</button>`;
     }
     $("#nMeta", o).innerHTML = due
-      + (n.tags || []).map(t => `<button class="pill ne-chip" data-open="${t === WAITING ? "waiting" : "tags"}" style="--tc:${tagInfo(t).color}"${tagTitle(n, t)}>${tagLabel(n, t)}${t === WAITING && !n.waitingFor ? ` <span class="wf">· for what?</span>` : ""}</button>`).join("")
+      + (n.tags || []).map(t => `<button class="pill ne-chip" data-open="${t === WAITING ? "waiting" : "tags"}" style="--tc:${tagInfo(t).color}"${tagTitle(n, t)}>${tagLabel(n, t)}${t === WAITING && !n.waitingFor ? ` <span class="wf">· for what?</span>` : ""}${tagX(t)}</button>`).join("")
       + `<button class="ne-add" data-open="tags">${ICON.plusSm} tag</button>`
       + (due ? "" : `<button class="ne-add" data-open="due">${ICON.plusSm} due</button>`)
       + `<button class="ne-add" data-open="links">${ICON.plusSm} link</button>`
@@ -2311,7 +2319,7 @@ function openNote(n, { panel = null, fresh = false } = {}) {
 
   // tags
   const renderTags = () => {
-    $("#nTags", o).innerHTML = ws.tags.map(t => `<button class="pill ${(n.tags || []).includes(t.name) ? "on" : ""}" data-tag="${esc(t.name)}" style="--tc:${t.color}">${esc(t.name)}</button>`).join("")
+    $("#nTags", o).innerHTML = ws.tags.map(t => `<button class="pill ${(n.tags || []).includes(t.name) ? "on" : ""}" data-tag="${esc(t.name)}" style="--tc:${t.color}">${esc(t.name)}${(n.tags || []).includes(t.name) ? tagX() : ""}</button>`).join("")
       + `<input type="text" id="nNewTag" placeholder="+ new tag">`;
   };
   renderTags();
@@ -2534,6 +2542,9 @@ document.addEventListener("click", e => {
   const r = btn.getBoundingClientRect();
   noteMenu(n, r.left, r.bottom);
 }, true);
+// the cross a tag shows on hover to take it off; with a name it is its own
+// target (the note header), without one it only marks the pill's own toggle
+const tagX = t => `<span class="tag-x"${t === undefined ? "" : ` data-untag="${esc(t)}"`} title="Remove tag">${ICON.x}</span>`;
 function noteMenu(n, x, y) {
   const at = { getBoundingClientRect: () => ({ left: x, bottom: y }) };
   const b = boardOf(n), secs = b?.sections || [];
@@ -2549,7 +2560,7 @@ function noteMenu(n, x, y) {
     <hr><div class="menu-label">Due ${due}</div>
     <div class="menu-chips">${DUE_CHIPS.map(c => `<button data-due="${c}">${c}</button>`).join("")}<button data-cal-open="">${ICON.calendar} pick a day…</button>${n.due ? `<button data-due="">clear</button>` : ""}</div>
     ${tags.length ? `<hr><div class="menu-label">Tags</div>
-    <div class="menu-chips tag-pick">${tags.map(t => `<button class="pill ${(n.tags || []).includes(t.name) ? "on" : ""}" data-tag="${esc(t.name)}" style="--tc:${t.color}">${esc(t.name)}</button>`).join("")}</div>` : ""}
+    <div class="menu-chips tag-pick">${tags.map(t => `<button class="pill ${(n.tags || []).includes(t.name) ? "on" : ""}" data-tag="${esc(t.name)}" style="--tc:${t.color}">${esc(t.name)}${(n.tags || []).includes(t.name) ? tagX() : ""}</button>`).join("")}</div>` : ""}
     ${secs.length ? `<hr><div class="menu-label">Move to section</div>
     ${[{ id: "", name: "General" }, ...secs].filter(s => s.id !== (n.sectionId || "")).map(s => `<button data-sec="${s.id || "-"}">${ICON.chevron} ${esc(s.name)}</button>`).join("")}` : ""}
     <hr><button data-m="delete" class="danger">${ICON.x} Delete</button>`, d => {

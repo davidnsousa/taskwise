@@ -2600,6 +2600,7 @@ function noteMenu(n, x, y) {
     <button data-m="open">${ICON.edit} Open</button>
     <button data-m="done">${ICON.check} ${isDone(n) ? "Mark not done" : "Mark done"}</button>
     <button data-m="deps">${ICON.dep} Depends on…</button>
+    <button data-m="links">${ICON.link} Add link or file…</button>
     <button data-m="contacts">${ICON.users} Add contact or list…</button>
     ${taskEmails(n).length ? `<button data-m="email">${ICON.mail} Email contacts…</button>` : ""}
     <button data-m="archive">${ICON.archive} ${inArchive(n) ? "Restore from archive" : "Archive"}</button>
@@ -2643,6 +2644,8 @@ function noteMenu(n, x, y) {
     switch (d.m) {
       case "open": openNote(n); break;
       case "deps": openNote(n, { panel: "deps" }); break;
+      // the task's Links panel: pick a board link, paste a new one or add files
+      case "links": openNote(n, { panel: "links" }); break;
       case "archive": {
         const snapshot = JSON.stringify(ws), was = inArchive(n);
         setArchived(n, !was); save(); render();

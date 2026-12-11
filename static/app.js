@@ -2560,7 +2560,7 @@ function noteMenu(n, x, y) {
     <hr><div class="menu-label">Due ${due}</div>
     <div class="menu-chips">${DUE_CHIPS.map(c => `<button data-due="${c}">${c}</button>`).join("")}<button data-cal-open="">${ICON.calendar} pick a day…</button>${n.due ? `<button data-due="">clear</button>` : ""}</div>
     ${tags.length ? `<hr><div class="menu-label">Tags</div>
-    <div class="menu-chips tag-pick">${tags.map(t => `<button class="pill ${(n.tags || []).includes(t.name) ? "on" : ""}" data-tag="${esc(t.name)}" style="--tc:${t.color}">${esc(t.name)}${(n.tags || []).includes(t.name) ? tagX() : ""}</button>`).join("")}</div>` : ""}
+    <div class="menu-chips tag-pick">${tags.map(t => `<button class="pill ${(n.tags || []).includes(t.name) ? "on" : ""}" data-tag="${esc(t.name)}" style="--tc:${t.color}">${esc(t.name)}</button>`).join("")}</div>` : ""}
     ${secs.length ? `<hr><div class="menu-label">Move to section</div>
     ${[{ id: "", name: "General" }, ...secs].filter(s => s.id !== (n.sectionId || "")).map(s => `<button data-sec="${s.id || "-"}">${ICON.chevron} ${esc(s.name)}</button>`).join("")}` : ""}
     <hr><button data-m="delete" class="danger">${ICON.x} Delete</button>`, d => {

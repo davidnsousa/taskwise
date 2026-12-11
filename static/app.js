@@ -418,7 +418,8 @@ function matches(n, { archive = false } = {}) {
   if (ui.board && n.boardId !== ui.board) return false;
   if (ui.section && sectionKey(sectionName(n)) !== ui.section) return false;
   if (ui.bookmark && !(n.links || []).includes(ui.bookmark)) return false;
-  if (!Due.inBucket(n.due, ui.due)) return false;
+  // the one dropdown filters by due, or by deadline with a "dl:" in front
+  if (ui.due.startsWith("dl:") ? !Due.inBucket(n.deadline, ui.due.slice(3)) : !Due.inBucket(n.due, ui.due)) return false;
   const tags = n.tags || [];
   for (const [t, mode] of Object.entries(ui.tags)) {
     if (mode === 1 && !tags.includes(t)) return false;
@@ -439,9 +440,10 @@ const sectionKey = name => name.trim().toLowerCase();
 // the order picked in the filter bar, for cards and rows on every view but
 // Table (which sorts by its columns). "manual" is the order you drag them into;
 // the others keep open notes before done ones.
-const SORTS = { manual: "Manual order", due: "Due date", title: "Title A–Z", newest: "Newest first", oldest: "Oldest first", edited: "Recently edited" };
+const SORTS = { manual: "Manual order", due: "Due date", deadline: "Deadline", title: "Title A–Z", newest: "Newest first", oldest: "Oldest first", edited: "Recently edited" };
 const SORT_CMP = {
   due: (a, b) => (a.due?.target || "9999").localeCompare(b.due?.target || "9999"),
+  deadline: (a, b) => (a.deadline?.target || "9999").localeCompare(b.deadline?.target || "9999"),
   title: (a, b) => (a.title || "").localeCompare(b.title || "", undefined, { sensitivity: "base", numeric: true }),
   newest: (a, b) => (b.created || 0) - (a.created || 0),
   oldest: (a, b) => (a.created || 0) - (b.created || 0),

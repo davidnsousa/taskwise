@@ -179,6 +179,7 @@ const Due = (() => {
       case "any": return true;
       case "overdue": return days < 0;
       case "today": return days <= 0;
+      case "near": return days <= 3;   // a deadline's amber/red stretch
       case "week": return t <= endOfWeek(today);
       case "nextweek": return t <= addDays(endOfWeek(today), 7);
       case "month": return t <= new Date(today.getFullYear(), today.getMonth() + 1, 0);

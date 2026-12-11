@@ -19,7 +19,7 @@
       <button data-view="list" data-key="2" title="List: one line per task (2)">List</button>
       <button data-view="table" data-key="3" title="Table (3)">Table</button>
       <button data-view="agenda" data-key="4" title="Agenda: tasks by when they're due (4)">Agenda</button>
-      <button data-view="focus" data-key="5" title="Focus: overdue, today and urgent (5)">Focus</button>
+      <button data-view="focus" data-key="5" title="Focus: close deadlines, overdue, today and urgent (5)">Focus</button>
       <button data-view="tags" data-key="6" title="Tags: one column per tag (6)">Tags</button>
       <button data-view="sections" data-key="7" title="Sections: same-named sections of every board side by side (7)">Sections</button>
       <button data-view="graph" data-key="8" title="Graph: which tasks depend on which (8)">Graph</button>
@@ -40,7 +40,7 @@
 </header>
 <div id="filters">
   <input id="search" type="search" placeholder="Search tasks…  ( / )">
-  <select id="dueFilter" title="Filter by due">
+  <select id="dueFilter" title="Filter by due or deadline">
     <option value="all">Any due</option>
     <option value="overdue">Overdue</option>
     <option value="today">Due today (or overdue)</option>
@@ -49,6 +49,14 @@
     <option value="month">Due this month</option>
     <option value="any">Has a due</option>
     <option value="none">No due</option>
+    <optgroup label="Deadline">
+      <option value="dl:overdue">Deadline missed</option>
+      <option value="dl:near">Deadline in 3 days (or missed)</option>
+      <option value="dl:week">Deadline this week</option>
+      <option value="dl:month">Deadline this month</option>
+      <option value="dl:any">Has a deadline</option>
+      <option value="dl:none">No deadline</option>
+    </optgroup>
   </select>
   <select id="boardFilter" title="Filter by board"></select>
   <select id="sectionFilter" title="Filter by section - sections with the same name on different boards show together"></select>

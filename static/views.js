@@ -176,6 +176,9 @@ function renderFocus(main) {
   const lanes = {};
   const seen = new Set();
   const take = (key, list) => { lanes[key] = list.filter(n => !seen.has(n.id)); lanes[key].forEach(n => seen.add(n.id)); };
+  // a deadline missed, today or in the next three days comes first, whatever the due says
+  const byDeadline = (a, b) => a.deadline.target.localeCompare(b.deadline.target) || byPlace(a, b);
+  take("deadline", open.filter(n => n.deadline?.target && Due.deadline(n.deadline.target).cls !== "far").sort(byDeadline));
   take("overdue", open.filter(n => Due.lane(n.due?.target) === "overdue").sort(byDue));
   take("today", open.filter(n => Due.lane(n.due?.target) === "today").sort(byPlace));
   take("urgent", tag ? open.filter(n => (n.tags || []).includes(tag)).sort(byDue) : []);
@@ -196,10 +199,11 @@ function renderFocus(main) {
         <button class="ghost vbar-add" data-vact="new-task" data-due="today" title="${esc(newTaskTitle(" due today"))}">${ICON.plusSm} Task for today</button>
         <span class="spacer"></span>
         <label class="vopt" title="Tasks with this tag are in Focus whatever their due">Also tagged <select data-vopt="focusTag"><option value="">(none)</option>${tagOpts}</select></label>`)}
+      ${block("deadline", "Deadline close or missed", "is-deadline", lanes.deadline)}
       ${block("overdue", "Overdue", "is-overdue", lanes.overdue)}
       ${block("today", "Today", "is-today", lanes.today, addBtn(newTaskTitle(" due today"), `data-due="today"`), "Drop here: due today")}
       ${tag ? block("urgent", `Tagged #${esc(tag)}`, "is-tag", lanes.urgent, addBtn(newTaskTitle(` tagged #${tag}`), `data-tag="${esc(tag)}"`), `Drop here: tag it #${tag}`) : ""}
-      ${total ? "" : `<div class="focus-clear">${ICON.check}<div><b>Nothing overdue, due today${tag ? ` or tagged #${esc(tag)}` : ""}.</b>
+      ${total ? "" : `<div class="focus-clear">${ICON.check}<div><b>No deadline close, nothing overdue, due today${tag ? ` or tagged #${esc(tag)}` : ""}.</b>
         <div class="muted">${tomorrow ? `${tomorrow} task${tomorrow === 1 ? " is" : "s are"} due tomorrow — see the Agenda.` : "Enjoy it."}</div></div></div>`}
       ${doneToday.length ? `<div class="focus-block is-done-today"><div class="focus-head"><h2>Done today</h2><span class="n">${doneToday.length}</span></div>
         <div class="focus-done">${doneToday.map(n => rowHtml(n, { showBoard: true })).join("")}</div></div>` : ""}

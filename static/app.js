@@ -27,6 +27,7 @@ const ICON = {
   copy: svg('<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/>', 14),
   check: svg('<path d="M20 6 9 17l-5-5"/>', 12),
   clock: svg('<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>', 12),
+  flag: svg('<path d="M5 21V4"/><path d="M5 4h11l-2 4 2 4H5"/>', 12),
   sun: svg('<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>', 14),
   flame: svg('<path d="M12 3c1 3.5 5 5.5 5 10a5 5 0 0 1-10 0c0-2.4 1.3-3.9 2.5-5 .3 1.6 1 2.6 2 3 0-3 .2-5.6.5-8z"/>', 14),
   tasks: svg('<rect x="3" y="3" width="18" height="18" rx="3"/><path d="m8 12 3 3 5-6"/>', 12),
@@ -656,6 +657,16 @@ function dueBadge(n) {
   const s = Due.status(n.due.target);
   return `<span class="due ${s.cls}" title="${esc(Due.describe(n.due))}">${ICON.clock}${esc(s.label)}</span>`;
 }
+// the hard deadline, apart from the due (when to work on it): a flag badge,
+// amber in the last three days and red from the day itself
+// (as a button in the open note's header, where it opens its panel)
+function dlChip(n, tag = "span", attrs = "") {
+  const s = Due.deadline(n.deadline.target);
+  return `<${tag} class="dl ${s.cls}${attrs ? " ne-chip" : ""}" title="${esc("Deadline: " + Due.describe(n.deadline))}"${attrs}>${ICON.flag}${esc(s.label)}</${tag}>`;
+}
+function dlBadge(n) {
+  return !n.deadline || !n.deadline.target || isDone(n) ? "" : dlChip(n);
+}
 // ticked "- [x]" boxes in the note's text count as its subtasks: a "2/5" chip,
 // green once all are ticked. Hidden on done notes and for a lone box.
 function taskInfo(n) {
@@ -889,7 +900,7 @@ function cardHtml(n) {
     <button class="check" data-act="done" title="${isDone(n) ? "not done" : "mark done"}">${ICON.check}</button>${noteMoreBtn}
     <div class="title">${esc(n.title || "(untitled)")}</div>
     ${cardBody(n)}
-    <div class="meta">${depBadge(n)}${taskBadge(n)}${dueBadge(n)}${tagPills(n)}</div>
+    <div class="meta">${depBadge(n)}${taskBadge(n)}${dlBadge(n)}${dueBadge(n)}${tagPills(n)}</div>
     ${attachRow(n)}
     ${taskBar(n)}
   </div>`;
@@ -2167,6 +2178,10 @@ function openNote(n, { panel = null, fresh = false } = {}) {
       <div class="due-row"><input type="text" id="nDue" placeholder="no due" value="${esc(n.due?.text || "")}" title="Type it the way you'd say it: “3 days”, “next week”, “before the 15th”, “friday”"><span class="due-preview" id="nDuePrev"></span></div>
       <div class="due-chips">${DUE_CHIPS.map(c => `<button data-due="${c}">${c}</button>`).join("")}<button data-due="before ">before day…</button><button data-due-cal class="due-cal-btn">${ICON.calendar} pick a day…</button><button data-due="">clear</button></div>
     </div>
+    <div class="ne-panel" data-panel="deadline" hidden>
+      <div class="due-row"><input type="text" id="nDl" placeholder="no deadline" value="${esc(n.deadline?.text || "")}" title="The day it must be done by. Type it the way you'd say it: “friday”, “by the 20th”, “15/1”"><span class="due-preview" id="nDlPrev"></span></div>
+      <div class="due-chips dl-chips">${DUE_CHIPS.map(c => `<button data-dl="${c}">${c}</button>`).join("")}<button data-dl-cal class="due-cal-btn">${ICON.calendar} pick a day…</button><button data-dl="">clear</button></div>
+    </div>
     <div class="ne-panel" data-panel="links" hidden>
       <input type="search" id="nLinkFilter" placeholder="filter links…" style="display:none">
       <div class="link-pick" id="nLinks"></div>
@@ -2225,10 +2240,12 @@ function openNote(n, { panel = null, fresh = false } = {}) {
       const s = Due.status(n.due.target);
       due = `<button class="due ${s.cls} ne-chip" data-open="due" title="${esc(Due.describe(n.due))}">${ICON.clock}${esc(s.label)}</button>`;
     }
-    $("#nMeta", o).innerHTML = due
+    const dl = n.deadline?.target ? dlChip(n, "button", ` data-open="deadline"`) : "";
+    $("#nMeta", o).innerHTML = dl + due
       + (n.tags || []).map(t => `<button class="pill ne-chip" data-open="${t === WAITING ? "waiting" : "tags"}" style="--tc:${tagInfo(t).color}"${tagTitle(n, t)}>${tagLabel(n, t)}${t === WAITING && !n.waitingFor ? ` <span class="wf">· for what?</span>` : ""}${tagX(t)}</button>`).join("")
       + `<button class="ne-add" data-open="tags">${ICON.plusSm} tag</button>`
       + (due ? "" : `<button class="ne-add" data-open="due">${ICON.plusSm} due</button>`)
+      + (dl ? "" : `<button class="ne-add" data-open="deadline">${ICON.plusSm} deadline</button>`)
       + `<button class="ne-add" data-open="links">${ICON.plusSm} link</button>`
       + `<button class="ne-add" data-open="contacts">${ICON.plusSm} contact</button>`
       + `<button class="ne-add" data-open="deps">${ICON.plusSm} depends on</button>`;
@@ -2386,6 +2403,33 @@ function openNote(n, { panel = null, fresh = false } = {}) {
     applyDue();
   };
 
+  // deadline: the same words as a due, kept on n.deadline
+  const dlIn = $("#nDl", o), dlPrev = $("#nDlPrev", o);
+  const showDl = () => {
+    const d = Due.parse(dlIn.value);
+    if (d === "") { dlPrev.textContent = "no deadline"; dlPrev.className = "due-preview"; return d; }
+    if (!d) { dlPrev.textContent = "don't understand that one yet — try “friday”, “by the 20th”, “15/1”"; dlPrev.className = "due-preview bad"; return d; }
+    const s = Due.deadline(d.target);
+    dlPrev.innerHTML = `→ <span class="dl ${s.cls}" title="${esc(Due.describe(d))}">${ICON.flag}${esc(s.label)}</span>`;
+    dlPrev.className = "due-preview";
+    return d;
+  };
+  const applyDl = () => {
+    const d = showDl();
+    if (d === "") { if (n.deadline) { n.deadline = null; touch(); renderMeta(); } }
+    else if (d && (!n.deadline || n.deadline.text !== d.text || n.deadline.target !== d.target)) { n.deadline = { ...d, set: Due.todayIso() }; touch(); renderMeta(); }
+  };
+  showDl();
+  dlIn.oninput = applyDl;
+  $(".dl-chips", o).onclick = e => {
+    const calBtn = e.target.closest("[data-dl-cal]");
+    if (calBtn) { calPopup(calBtn, n.deadline?.target, day => { dlIn.value = Due.pick(day).text; applyDl(); }, undefined, "Deadline on"); return; }
+    const v = e.target.closest("[data-dl]")?.dataset.dl;
+    if (v === undefined) return;
+    dlIn.value = v;
+    applyDl();
+  };
+
   // links
   const allBms = () => ws.boards.filter(b => !asleep(b) || b.id === n.boardId).flatMap(b => (b.bookmarks || []).map(x => ({ x, b })));
   const linkFilter = $("#nLinkFilter", o);
@@ -2502,9 +2546,9 @@ function openNote(n, { panel = null, fresh = false } = {}) {
   });
 
   // a new task still counts as empty with only the tags or due it was made with
-  const preset = fresh ? JSON.stringify([n.tags || [], n.due || null]) : null;
+  const preset = fresh ? JSON.stringify([n.tags || [], n.due || null, n.deadline || null]) : null;
   const isEmpty = () => !n.title.trim() && !(n.body || "").trim() && !(n.links || []).length && !(n.deps || []).length
-    && JSON.stringify([n.tags || [], n.due || null]) === (preset ?? "[[],null]");
+    && JSON.stringify([n.tags || [], n.due || null, n.deadline || null]) === (preset ?? "[[],null,null]");
   o._close = () => {
     closeModal();
     if (takeTicks(n)) { n.updated = nowSec(); save(); }
@@ -2527,9 +2571,9 @@ function deleteNote(n) {
 // Tags stay open so several can be toggled; the rest close the menu.
 // "pick a day…": the calendar as a pop-up by `anchor`, opening on the month of
 // `picked` (the current due day, if any); onDay gets the day clicked
-function calPopup(anchor, picked, onDay, month = (picked || Due.todayIso()).slice(0, 7)) {
-  popMenu(anchor, `<div class="menu-label">Due on</div>${calHtml(month, picked)}`, d => {
-    if (d.calMonth) calPopup(anchor, picked, onDay, d.calMonth);
+function calPopup(anchor, picked, onDay, month = (picked || Due.todayIso()).slice(0, 7), label = "Due on") {
+  popMenu(anchor, `<div class="menu-label">${label}</div>${calHtml(month, picked)}`, d => {
+    if (d.calMonth) calPopup(anchor, picked, onDay, d.calMonth, label);
     else if (d.calDay) onDay(d.calDay);
   });
 }
@@ -2559,6 +2603,8 @@ function noteMenu(n, x, y) {
     <button data-m="archive">${ICON.archive} ${inArchive(n) ? "Restore from archive" : "Archive"}</button>
     <hr><div class="menu-label">Due ${due}</div>
     <div class="menu-chips">${DUE_CHIPS.map(c => `<button data-due="${c}">${c}</button>`).join("")}<button data-cal-open="">${ICON.calendar} pick a day…</button>${n.due ? `<button data-due="">clear</button>` : ""}</div>
+    <div class="menu-label">Deadline ${n.deadline?.target ? dlChip(n) : ""}</div>
+    <div class="menu-chips">${DUE_CHIPS.map(c => `<button data-dl="${c}">${c}</button>`).join("")}<button data-dl-cal="">${ICON.calendar} pick a day…</button>${n.deadline ? `<button data-dl="">clear</button>` : ""}</div>
     ${tags.length ? `<hr><div class="menu-label">Tags</div>
     <div class="menu-chips tag-pick">${tags.map(t => `<button class="pill ${(n.tags || []).includes(t.name) ? "on" : ""}" data-tag="${esc(t.name)}" style="--tc:${t.color}">${esc(t.name)}</button>`).join("")}</div>` : ""}
     ${secs.length ? `<hr><div class="menu-label">Move to section</div>
@@ -2576,6 +2622,15 @@ function noteMenu(n, x, y) {
     if (d.calOpen !== undefined) {
       calPopup(at, n.due?.target, day => { n.due = { ...Due.pick(day), set: Due.todayIso() }; touch(); });
       return;
+    }
+    if (d.dlCal !== undefined) {
+      calPopup(at, n.deadline?.target, day => { n.deadline = { ...Due.pick(day), set: Due.todayIso() }; touch(); }, undefined, "Deadline on");
+      return;
+    }
+    if (d.dl !== undefined) {
+      if (d.dl === "") n.deadline = null;
+      else { const p = Due.parse(d.dl); if (p) n.deadline = { ...p, set: Due.todayIso() }; }
+      touch(); return;
     }
     if (d.due !== undefined) {
       if (d.due === "") n.due = null;
@@ -2627,6 +2682,7 @@ const COLS = [
   { key: "board", label: "Board" },
   { key: "tags", label: "Tags" },
   { key: "due", label: "Due" },
+  { key: "deadline", label: "Deadline" },
   { key: "links", label: "Links" },
   { key: "updated", label: "Edited" },
   { key: "created", label: "Created" },
@@ -2650,6 +2706,7 @@ function sortValue(n, key) {
     }
     case "tags": return (n.tags || []).slice().sort().join(" ") || "￿";
     case "due": return n.due?.target || null;
+    case "deadline": return n.deadline?.target || null;
     case "links": return (n.links || []).length;
     case "updated": return n.updated || 0;
     case "created": return n.created || 0;
@@ -2660,7 +2717,7 @@ function renderTable(main) {
   const { key, dir } = ui.sort;
   const rows = ws.notes.filter(matches).map((n, i) => ({ n, i, v: sortValue(n, key) }));
   rows.sort((a, b) => {
-    // notes without a due always go last, whichever way you sort
+    // notes without a due (or deadline) always go last, whichever way you sort
     if (a.v === null && b.v !== null) return 1;
     if (b.v === null && a.v !== null) return -1;
     if (a.v < b.v) return -dir;
@@ -2679,6 +2736,7 @@ function renderTable(main) {
           <div class="sub">${esc(g?.name || "")}</div></td>
         <td class="tags">${tagPills(n)}</td>
         <td>${dueBadge(n) || `<span class="hint">—</span>`}</td>
+        <td>${dlBadge(n) || `<span class="hint">—</span>`}</td>
         <td class="links">${linkChips(n)}${contactChips(n)}</td>
         <td class="dim">${ago(n.updated)}</td>
         <td class="dim">${ago(n.created)}</td></tr>`;

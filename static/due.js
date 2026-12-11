@@ -149,6 +149,18 @@ const Due = (() => {
     return { label, cls, days };
   }
 
+  // A deadline is the day it must be done by, so it is flagged earlier than a
+  // due: red from the day itself on, amber in the three days before it.
+  // { label, cls, days }; cls is "past", "near" or "far"
+  function deadline(target, now = new Date()) {
+    const s = status(target, now);
+    if (!s) return null;
+    const { days } = s;
+    if (days < 0) return { label: days === -1 ? "missed by 1 day" : `missed by ${-days} days`, cls: "past", days };
+    if (days === 0) return { label: "deadline today", cls: "past", days };
+    return { label: days <= 3 && days > 1 ? `in ${days} days` : s.label, cls: days <= 3 ? "near" : "far", days };
+  }
+
   // For tooltips only (you asked not to see dates on the board)
   function describe(due) {
     if (!due || !due.target) return "";
@@ -208,5 +220,5 @@ const Due = (() => {
   }
 
   const todayIso = () => iso(startOfDay(new Date()));
-  return { parse, pick, status, describe, inBucket, lane, laneDates, todayIso };
+  return { parse, pick, status, deadline, describe, inBucket, lane, laneDates, todayIso };
 })();

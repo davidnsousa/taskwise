@@ -67,6 +67,7 @@ an hour. To update, run `git pull` and then `./install.sh` again.
 - Ctrl+Z undoes any change to your boards (tasks, links, folders, contacts, boards, sections, moves, deletes), up to 100 steps; Ctrl+Shift+Z or Ctrl+Y redoes. Changes less than a second apart, like typing in a task, are one step. In a text field, or while a task or dialog is open, Ctrl+Z is left to that. The history starts afresh when taskwise loads the board, and when it was changed on another machine
 - The `waiting` tag asks what the task waits for, and shows it on the card
 - Due dates in plain words, shown relative to today, or a specific day picked from a calendar (“pick a day…” in the task panel and the right-click menu)
+- A deadline apart from the due (due = when to work on it, deadline = when it must be done): set it the same way from “+ deadline” in the task or the right-click menu; its flag badge turns amber three days before and red on the day and after, and Table has a Deadline column
 - Filters by search, due date, board, section and tag
 - **Show done** in the filter bar shows done tasks in the other views too; it starts off. Board keeps them in each board's Archive, Activity always counts them, and Focus always lists what got done today
 - Tasks can depend on other tasks; the Graph view draws who waits on whom

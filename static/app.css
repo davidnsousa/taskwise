@@ -437,6 +437,14 @@ input.rename { flex: 1; min-width: 0; height: 26px; padding: 0 8px; font-weight:
 .due.overdue, .due.today { background: var(--danger-bg); color: var(--danger); }
 .due.soon { background: var(--warn-bg); color: var(--warn); }
 .due.week { background: var(--accent-bg); color: var(--accent); }
+/* the hard deadline: outlined so it reads apart from the due beside it */
+.dl {
+  display: inline-flex; align-items: center; gap: 4px; border-radius: 6px; padding: 0 7px; height: 20px; font-size: calc(11px * var(--ui-scale));
+  background: transparent; color: var(--muted); white-space: nowrap; font-weight: 550; font-variant-numeric: tabular-nums;
+  --dl-line: var(--border-strong); box-shadow: inset 0 0 0 1px var(--dl-line);
+}
+.dl.near { color: var(--warn); background: var(--warn-bg); --dl-line: var(--warn); }
+.dl.past { color: var(--danger); background: var(--danger-bg); --dl-line: var(--danger); }
 .tasks-badge {
   display: inline-flex; align-items: center; gap: 4px; border-radius: 6px; padding: 0 7px; height: 20px; font-size: calc(11px * var(--ui-scale));
   background: var(--chip); color: var(--muted); white-space: nowrap; font-weight: 550; font-variant-numeric: tabular-nums;
@@ -922,6 +930,9 @@ body.app-offline #offline { display: flex; }
 .ne-meta button.ne-chip { border: none; box-shadow: none; cursor: pointer; }
 .ne-meta button.pill.ne-chip:hover { background: color-mix(in srgb, var(--tc) 22%, transparent); }
 .ne-meta button.due.ne-chip:hover { filter: brightness(1.1); }
+.ne-meta button.dl.ne-chip { box-shadow: inset 0 0 0 1px var(--dl-line); }
+.ne-meta button.dl.ne-chip.on { box-shadow: inset 0 0 0 1px var(--dl-line), 0 0 0 1.5px var(--border-strong); }
+.ne-meta button.dl.ne-chip:hover { filter: brightness(1.1); }
 .ne-meta button.ne-add {
   height: 20px; padding: 0 7px 0 4px; gap: 2px; border-radius: 6px; font-size: calc(11px * var(--ui-scale)); font-weight: 550;
   background: none; border: 1px dashed var(--border); color: var(--faint); box-shadow: none;
@@ -940,7 +951,7 @@ body.app-offline #offline { display: flex; }
 .modal.note-edit .ne-where { margin-right: 34px; }
 
 /* right-click menu on a note */
-.menu-label .due { margin-left: 6px; vertical-align: middle; }
+.menu-label :is(.due, .dl) { margin-left: 6px; vertical-align: middle; }
 .menu-chips { display: flex; flex-wrap: wrap; gap: 4px; padding: 2px 8px 6px; max-width: 280px; }
 .menu-chips button { height: 24px; padding: 0 9px; font-size: calc(11.5px * var(--ui-scale)); border-radius: 999px; background: var(--chip); border-color: transparent; color: var(--muted); box-shadow: none; }
 .menu-chips button:hover { color: var(--text); background: var(--btn-hover); }
@@ -1035,7 +1046,7 @@ button.act-c:hover { outline: 1px solid var(--border-strong); outline-offset: 1p
 .act-tick .ic { width: 12px; height: 12px; }
 
 /* ---------- due calendar (note panel and right-click menu) ---------- */
-.due-chips button.due-cal-btn, .menu-chips button[data-cal-open] { display: inline-flex; align-items: center; gap: 5px; }
+.due-chips button.due-cal-btn, .menu-chips button:is([data-cal-open], [data-dl-cal]) { display: inline-flex; align-items: center; gap: 5px; }
 .cal { width: 252px; user-select: none; }
 .menu .cal { padding: 2px 8px 6px; }
 .cal-head { display: flex; align-items: center; gap: 4px; margin-bottom: 4px; }

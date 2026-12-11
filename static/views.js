@@ -40,7 +40,7 @@ function vCard(n, opts = {}) {
     ${whereHtml(n, opts)}
     <div class="title">${esc(n.title || "(untitled)")}</div>
     ${cardBody(n)}
-    <div class="meta">${depBadge(n)}${taskBadge(n)}${dueBadge(n)}${tagPills(n)}</div>
+    <div class="meta">${depBadge(n)}${taskBadge(n)}${dlBadge(n)}${dueBadge(n)}${tagPills(n)}</div>
     ${attachRow(n)}
     ${taskBar(n)}
   </div>`;
@@ -55,7 +55,7 @@ function rowHtml(n, { showBoard = false, extra = "" } = {}) {
     <span class="t"><span class="tt">${esc(n.title || "(untitled)")}</span>${first ? `<span class="sub">${esc(first)}</span>` : ""}</span>
     ${showBoard ? `<span class="where-chip"><span class="dot" style="background:${b?.color || "var(--faint)"}"></span>${esc(b?.name || "?")}</span>` : ""}
     ${s ? `<span class="sec-chip">${esc(s.name)}</span>` : ""}
-    <span class="rmeta">${extra}${depBadge(n)}${taskBadge(n)}${tagPills(n)}${dueBadge(n)}${nl ? `<span class="nlinks" title="${nl} link${nl === 1 ? "" : "s"}">${ICON.link}${nl}</span>` : ""}${nc ? `<span class="nlinks" title="${nc} contact${nc === 1 ? "" : "s"} or list${nc === 1 ? "" : "s"}">${ICON.user}${nc}</span>` : ""}</span>${noteMoreBtn}
+    <span class="rmeta">${extra}${depBadge(n)}${taskBadge(n)}${tagPills(n)}${dlBadge(n)}${dueBadge(n)}${nl ? `<span class="nlinks" title="${nl} link${nl === 1 ? "" : "s"}">${ICON.link}${nl}</span>` : ""}${nc ? `<span class="nlinks" title="${nc} contact${nc === 1 ? "" : "s"} or list${nc === 1 ? "" : "s"}">${ICON.user}${nc}</span>` : ""}</span>${noteMoreBtn}
   </div>`;
 }
 
@@ -497,7 +497,7 @@ function graphNode(n) {
     <button class="check" data-act="done" title="${isDone(n) ? "not done" : "mark done"}">${ICON.check}</button>${noteMoreBtn}
     ${whereHtml(n)}
     <div class="title">${esc(n.title || "(untitled)")}</div>
-    <div class="meta">${depBadge(n)}${taskBadge(n)}${dueBadge(n)}${tagPills(n)}</div>
+    <div class="meta">${depBadge(n)}${taskBadge(n)}${dlBadge(n)}${dueBadge(n)}${tagPills(n)}</div>
     ${attachRow(n)}
     ${taskBar(n)}
   </div>`;

@@ -445,6 +445,7 @@ input.rename { flex: 1; min-width: 0; height: 26px; padding: 0 8px; font-weight:
 }
 .dl.near { color: var(--warn); background: var(--warn-bg); --dl-line: var(--warn); }
 .dl.past { color: var(--danger); background: var(--danger-bg); --dl-line: var(--danger); }
+.rep { display: inline-flex; align-items: center; gap: 4px; height: 20px; font-size: calc(11px * var(--ui-scale)); color: var(--muted); white-space: nowrap; font-weight: 550; }
 .tasks-badge {
   display: inline-flex; align-items: center; gap: 4px; border-radius: 6px; padding: 0 7px; height: 20px; font-size: calc(11px * var(--ui-scale));
   background: var(--chip); color: var(--muted); white-space: nowrap; font-weight: 550; font-variant-numeric: tabular-nums;
@@ -577,7 +578,9 @@ input[type=range] { accent-color: var(--accent-strong); }
 .menu {
   position: fixed; z-index: 60; background: var(--surface); border: 1px solid var(--border-strong); border-radius: 12px; box-shadow: var(--highlight), var(--shadow-lg);
   padding: 5px; min-width: 200px; display: flex; flex-direction: column; animation: pop 0.12s ease-out;
+  max-height: calc(100vh - 16px); overflow-y: auto;   /* a task's menu is a long one */
 }
+.menu > * { flex-shrink: 0; }
 .menu > button { background: none; border: none; box-shadow: none; justify-content: flex-start; height: 30px; padding: 0 10px; border-radius: 7px; font-weight: 450; gap: 9px; }
 .menu > button:hover { background: var(--hover); }
 .menu > button.danger { color: var(--danger); background: none; }
@@ -930,6 +933,8 @@ body.app-offline #offline { display: flex; }
 .ne-meta button.ne-chip { border: none; box-shadow: none; cursor: pointer; }
 .ne-meta button.pill.ne-chip:hover { background: color-mix(in srgb, var(--tc) 22%, transparent); }
 .ne-meta button.due.ne-chip:hover { filter: brightness(1.1); }
+.ne-meta button.rep.ne-chip { background: var(--chip); border-radius: 6px; padding: 0 7px; }
+.ne-meta button.rep.ne-chip:hover { color: var(--text); }
 .ne-meta button.dl.ne-chip { box-shadow: inset 0 0 0 1px var(--dl-line); }
 .ne-meta button.dl.ne-chip.on { box-shadow: inset 0 0 0 1px var(--dl-line), 0 0 0 1.5px var(--border-strong); }
 .ne-meta button.dl.ne-chip:hover { filter: brightness(1.1); }
@@ -951,7 +956,7 @@ body.app-offline #offline { display: flex; }
 .modal.note-edit .ne-where { margin-right: 34px; }
 
 /* right-click menu on a note */
-.menu-label :is(.due, .dl) { margin-left: 6px; vertical-align: middle; }
+.menu-label :is(.due, .dl, .rep) { margin-left: 6px; vertical-align: middle; }
 .menu-chips { display: flex; flex-wrap: wrap; gap: 4px; padding: 2px 8px 6px; max-width: 280px; }
 .menu-chips button { height: 24px; padding: 0 9px; font-size: calc(11.5px * var(--ui-scale)); border-radius: 999px; background: var(--chip); border-color: transparent; color: var(--muted); box-shadow: none; }
 .menu-chips button:hover { color: var(--text); background: var(--btn-hover); }

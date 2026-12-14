@@ -173,6 +173,24 @@ const MD = (() => {
     return put(lines.length, 0);
   }
 
+  // the text with every box open again and the kept ones back in it, for the
+  // next round of a repeating task. A nested one waits for its parent item
+  function reopen(src, kept) {
+    let code = false;
+    const untick = s => s.split("\n").map(l => {
+      if (/^\s*```/.test(l)) code = !code;
+      return code ? l : l.replace(/^(\s*(?:>\s?)*\s*[-*+]\s+)\[[xX]\]/, "$1[ ]");
+    }).join("\n");
+    let out = untick(String(src || ""));
+    const left = kept.map(t => ({ ...t, md: untick(t.md) }));
+    while (left.length) {
+      const items = new Set(out.split("\n").filter(l => /^\s*[-*+]\s/.test(l)).map(itemText));
+      const i = left.findIndex(t => !t.parent || items.has(t.parent));
+      out = restoreTick(out, left.splice(Math.max(i, 0), 1)[0]);
+    }
+    return out;
+  }
+
   // how many "- [ ]" boxes the text has and how many are ticked (code blocks
   // skipped, quoted and nested boxes counted, as render shows them)
   function taskCount(src) {
@@ -193,5 +211,5 @@ const MD = (() => {
     .replace(/(\*\*|__|~~|`)/g, "")
     .trim();
 
-  return { render, toggleTask, taskCount, plain, inline, extractTicks, restoreTick };
+  return { render, toggleTask, taskCount, plain, inline, extractTicks, restoreTick, reopen };
 })();

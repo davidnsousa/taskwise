@@ -27,6 +27,7 @@ const ICON = {
   copy: svg('<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/>', 14),
   check: svg('<path d="M20 6 9 17l-5-5"/>', 12),
   clock: svg('<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>', 12),
+  repeat: svg('<path d="m17 2 4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14"/><path d="m7 22-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/>', 12),
   flag: svg('<path d="M5 21V4"/><path d="M5 4h11l-2 4 2 4H5"/>', 12),
   sun: svg('<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>', 14),
   flame: svg('<path d="M12 3c1 3.5 5 5.5 5 10a5 5 0 0 1-10 0c0-2.4 1.3-3.9 2.5-5 .3 1.6 1 2.6 2 3 0-3 .2-5.6.5-8z"/>', 14),
@@ -143,8 +144,8 @@ document.addEventListener("keydown", e => {
 
 let saveTimer = null, saving = false, dirty = false;
 function save() {
+  stampDone();   // may add the next round of a repeating task
   sinkDone();
-  stampDone();
   remember();
   dirty = true;
   setStatus("unsaved…");
@@ -592,11 +593,62 @@ function render() { renderFilters(); renderSidebar(); renderMain(); renderToday(
 const dayKey = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 const daysAgo = k => { const d = new Date(); d.setDate(d.getDate() - k); return dayKey(d); };
 function stampDone() {
-  for (const n of ws.notes) {
-    if (isDone(n)) n.doneAt ||= nowSec();
-    else if (n.doneAt) delete n.doneAt;
+  for (const n of [...ws.notes]) {
+    if (isDone(n)) {
+      if (!n.doneAt && n.repeat) addNextRound(n);
+      n.doneAt ||= nowSec();
+    } else if (n.doneAt) { delete n.doneAt; takeBackRound(n); }
   }
 }
+
+// ---------- repeating tasks ----------
+// n.repeat is a rule (see repeat.js). The task done stays done, in the
+// archive, and a fresh copy takes its place with the next due; n.nextId on
+// the done one points at that copy.
+// The day that moves is the due, or the deadline of a task with only that;
+// with both, the deadline keeps its distance from the due.
+// Ticked subtasks go back at the end of their list, so n.round keeps the text
+// as the round began: used again, in its own order, unless the lines changed.
+const keepRound = n => { if (n.repeat && !n.doneTicks?.length) n.round = n.body; else delete n.round; };
+const sameLines = (a, b) => { const k = s => s.split("\n").map(l => l.trim()).filter(Boolean).sort().join("\n"); return k(a) === k(b); };
+const repeatDay = n => (!n.due?.target && n.deadline?.target ? "deadline" : "due");
+const onDay = day => ({ ...Due.pick(day), set: Due.todayIso() });
+function addNextRound(n) {
+  const key = repeatDay(n), was = n[key]?.target;
+  const { target, rule } = Repeat.next(n.repeat, was, Due.todayIso());
+  const x = JSON.parse(JSON.stringify(n));
+  // what belongs to the round that's over
+  for (const k of ["doneAt", "archived", "nextId", "waitingFor", "deps", "doneTicks"]) delete x[k];
+  Object.assign(x, { id: uid(), repeat: rule, created: nowSec(), updated: nowSec(), tags: n.tags.filter(t => t !== "done" && !OPEN_ONLY_TAGS.includes(t)) });
+  x.body = MD.reopen(n.body, n.doneTicks || []);
+  if (n.round && sameLines(n.round, x.body)) x.body = n.round;
+  x.round = x.body;
+  x[key] = onDay(target);
+  if (key === "due" && was && n.deadline?.target) x.deadline = onDay(Repeat.shift(n.deadline.target, was, target));
+  n.nextId = x.id;
+  placeAtEnd(x);
+  const s = Due.status(target);
+  toast(`${ICON.repeat} “${esc(n.title || "task")}” comes round again: <b>${esc(Due.pick(target).text)}</b> (${esc(s.label)}).`);
+}
+// Marked not done again: the copy goes if nothing was done with it. If it was,
+// it carries on repeating and this one stops, so there aren't two of them.
+function takeBackRound(n) {
+  const x = n.nextId && note(n.nextId);
+  delete n.nextId;
+  if (!x) return;
+  if (!isDone(x) && x.updated === x.created && !dependentsOf(x).length) ws.notes.splice(ws.notes.indexOf(x), 1);
+  else { delete n.repeat; delete n.round; }
+}
+// give a task a rule (null = none). `from` is the day it had before: kept when
+// the rule falls on it, else moved to the first day from today that fits
+function setRepeat(n, rule, from = n[repeatDay(n)]) {
+  const key = repeatDay(n);
+  if (!rule) { delete n.repeat; delete n.round; n[key] = from || null; return; }
+  n.repeat = rule;
+  if (!n.round) keepRound(n);
+  n[key] = from?.target && Repeat.fits(rule, from.target) ? from : onDay(Repeat.first(rule, Due.todayIso()));
+}
+const repeatBadge = n => !n.repeat || isDone(n) ? "" : `<span class="rep" title="Repeats ${esc(n.repeat.text)}">${ICON.repeat}</span>`;
 function logTick(n, before, after) {
   const was = MD.taskCount(before).done, now = MD.taskCount(after).done;
   if (was === now) return;
@@ -655,9 +707,9 @@ function renderMain() {
 }
 
 function dueBadge(n) {
-  if (!n.due || !n.due.target || isDone(n)) return "";
+  if (!n.due || !n.due.target || isDone(n)) return repeatBadge(n);
   const s = Due.status(n.due.target);
-  return `<span class="due ${s.cls}" title="${esc(Due.describe(n.due))}">${ICON.clock}${esc(s.label)}</span>`;
+  return `<span class="due ${s.cls}" title="${esc(Due.describe(n.due))}">${ICON.clock}${esc(s.label)}</span>${repeatBadge(n)}`;
 }
 // the hard deadline, apart from the due (when to work on it): a flag badge,
 // amber in the last three days and red from the day itself
@@ -2031,6 +2083,7 @@ function editBookmark(b, id, folderId = null) {
 // Edits apply to the note as you make them (and are saved); Esc or a click
 // outside just closes.
 
+const REPEAT_CHIPS = ["every day", "every weekday", "every week", "every 2 weeks", "every month", "every year"];
 const DUE_CHIPS = ["today", "tomorrow", "this week", "next week", "2 weeks", "this month", "next month"];
 
 // a month to pick a due day from, weeks Monday to Sunday. Days carry
@@ -2184,6 +2237,11 @@ function openNote(n, { panel = null, fresh = false } = {}) {
       <div class="due-row"><input type="text" id="nDl" placeholder="no deadline" value="${esc(n.deadline?.text || "")}" title="The day it must be done by. Type it the way you'd say it: “friday”, “by the 20th”, “15/1”"><span class="due-preview" id="nDlPrev"></span></div>
       <div class="due-chips dl-chips">${DUE_CHIPS.map(c => `<button data-dl="${c}">${c}</button>`).join("")}<button data-dl-cal class="due-cal-btn">${ICON.calendar} pick a day…</button><button data-dl="">clear</button></div>
     </div>
+    <div class="ne-panel" data-panel="repeat" hidden>
+      <div class="due-row"><input type="text" id="nRep" placeholder="doesn't repeat" value="${esc(n.repeat?.text || "")}" title="Type it the way you'd say it: “every monday”, “every 2 weeks”, “every month on the 15th”, “3 days after done”"><span class="due-preview" id="nRepPrev"></span></div>
+      <div class="due-chips rep-chips">${REPEAT_CHIPS.map(c => `<button data-rep="${c}">${c}</button>`).join("")}<button data-rep="1 week after done" title="Counted from the day you finish it, not from its due">1 week after done</button><button data-rep="">clear</button></div>
+      <div class="hint">When you mark it done, it goes to the archive and a new one takes its place with the next due.</div>
+    </div>
     <div class="ne-panel" data-panel="links" hidden>
       <input type="search" id="nLinkFilter" placeholder="filter links…" style="display:none">
       <div class="link-pick" id="nLinks"></div>
@@ -2243,11 +2301,13 @@ function openNote(n, { panel = null, fresh = false } = {}) {
       due = `<button class="due ${s.cls} ne-chip" data-open="due" title="${esc(Due.describe(n.due))}">${ICON.clock}${esc(s.label)}</button>`;
     }
     const dl = n.deadline?.target ? dlChip(n, "button", ` data-open="deadline"`) : "";
-    $("#nMeta", o).innerHTML = dl + due
+    const rep = n.repeat ? `<button class="rep ne-chip" data-open="repeat" title="Repeats ${esc(n.repeat.text)}">${ICON.repeat}${esc(n.repeat.text)}</button>` : "";
+    $("#nMeta", o).innerHTML = dl + due + rep
       + (n.tags || []).map(t => `<button class="pill ne-chip" data-open="${t === WAITING ? "waiting" : "tags"}" style="--tc:${tagInfo(t).color}"${tagTitle(n, t)}>${tagLabel(n, t)}${t === WAITING && !n.waitingFor ? ` <span class="wf">· for what?</span>` : ""}${tagX(t)}</button>`).join("")
       + `<button class="ne-add" data-open="tags">${ICON.plusSm} tag</button>`
       + (due ? "" : `<button class="ne-add" data-open="due">${ICON.plusSm} due</button>`)
       + (dl ? "" : `<button class="ne-add" data-open="deadline">${ICON.plusSm} deadline</button>`)
+      + (rep ? "" : `<button class="ne-add" data-open="repeat">${ICON.plusSm} repeat</button>`)
       + `<button class="ne-add" data-open="links">${ICON.plusSm} link</button>`
       + `<button class="ne-add" data-open="contacts">${ICON.plusSm} contact</button>`
       + `<button class="ne-add" data-open="deps">${ICON.plusSm} depends on</button>`;
@@ -2283,7 +2343,7 @@ function openNote(n, { panel = null, fresh = false } = {}) {
   requestAnimationFrame(fit);
   renderView();
   if (fresh) { src.focus(); src.setSelectionRange(src.value.length, src.value.length); }
-  src.oninput = () => { Object.assign(n, parseSource(src.value)); fit(); renderView(); touch(); };
+  src.oninput = () => { Object.assign(n, parseSource(src.value)); if (n.repeat) keepRound(n); fit(); renderView(); touch(); };
   // the bar over the text: buttons that add Markdown, without taking the focus
   const bar = $("#nMdBar", o);
   bar.addEventListener("mousedown", e => e.preventDefault());
@@ -2403,6 +2463,42 @@ function openNote(n, { panel = null, fresh = false } = {}) {
     dueIn.value = v;
     if (v === "before ") { dueIn.focus(); showDue(); prev.textContent = "type a day of the month, e.g. before 15"; return; }
     applyDue();
+  };
+
+  // repeat: words into a rule, kept on n.repeat. Picking one can move the due
+  // to a day it falls on; dayWas is the due (or deadline) to go back to
+  const repIn = $("#nRep", o), repPrev = $("#nRepPrev", o);
+  let dayWas;
+  const showRep = () => {
+    const r = Repeat.parse(repIn.value);
+    repPrev.className = `due-preview${r === null ? " bad" : ""}`;
+    if (r === "") repPrev.textContent = "doesn't repeat";
+    else if (!r) repPrev.textContent = "don't understand that one yet — try “every monday”, “every 2 weeks”, “every month on the 15th”";
+    else {
+      const key = repeatDay(n), day = n[key]?.target, nx = Repeat.next(r, day, Due.todayIso()).target;
+      repPrev.innerHTML = `→ ${esc(r.text)} · ${day ? `${key} ${esc(Due.pick(day).text)}, ` : ""}then ${esc(Due.pick(nx).text)}${r.after ? " if done today" : ""}`;
+    }
+    return r;
+  };
+  const applyRep = () => {
+    const r = Repeat.parse(repIn.value);
+    if (r !== null && (r ? r.text : "") !== (n.repeat?.text || "")) {
+      const { due, deadline } = n;
+      setRepeat(n, r || null, dayWas);
+      if (n.due !== due) { dueIn.value = n.due?.text || ""; showDue(); }
+      if (n.deadline !== deadline) { dlIn.value = n.deadline?.text || ""; showDl(); }
+      touch(); renderMeta();
+    }
+    showRep();
+  };
+  const startRep = () => { dayWas = n[repeatDay(n)] || null; showRep(); };
+  startRep();
+  repIn.onfocus = startRep;
+  repIn.oninput = applyRep;
+  $(".rep-chips", o).onclick = e => {
+    const v = e.target.closest("[data-rep]")?.dataset.rep;
+    if (v === undefined) return;
+    repIn.value = v; applyRep();
   };
 
   // deadline: the same words as a due, kept on n.deadline
@@ -2550,7 +2646,7 @@ function openNote(n, { panel = null, fresh = false } = {}) {
   // a new task still counts as empty with only the tags or due it was made with
   const preset = fresh ? JSON.stringify([n.tags || [], n.due || null, n.deadline || null]) : null;
   const isEmpty = () => !n.title.trim() && !(n.body || "").trim() && !(n.links || []).length && !(n.deps || []).length
-    && JSON.stringify([n.tags || [], n.due || null, n.deadline || null]) === (preset ?? "[[],null,null]");
+    && !n.repeat && JSON.stringify([n.tags || [], n.due || null, n.deadline || null]) === (preset ?? "[[],null,null]");
   o._close = () => {
     closeModal();
     if (takeTicks(n)) { n.updated = nowSec(); save(); }
@@ -2608,6 +2704,8 @@ function noteMenu(n, x, y) {
     <div class="menu-chips">${DUE_CHIPS.map(c => `<button data-due="${c}">${c}</button>`).join("")}<button data-cal-open="">${ICON.calendar} pick a day…</button>${n.due ? `<button data-due="">clear</button>` : ""}</div>
     <div class="menu-label">Deadline ${n.deadline?.target ? dlChip(n) : ""}</div>
     <div class="menu-chips">${DUE_CHIPS.map(c => `<button data-dl="${c}">${c}</button>`).join("")}<button data-dl-cal="">${ICON.calendar} pick a day…</button>${n.deadline ? `<button data-dl="">clear</button>` : ""}</div>
+    <div class="menu-label">Repeat ${n.repeat ? `<span class="rep">${ICON.repeat}${esc(n.repeat.text)}</span>` : ""}</div>
+    <div class="menu-chips">${REPEAT_CHIPS.map(c => `<button data-rep="${c}">${c}</button>`).join("")}<button data-rep-more="">other…</button>${n.repeat ? `<button data-rep="">clear</button>` : ""}</div>
     ${tags.length ? `<hr><div class="menu-label">Tags</div>
     <div class="menu-chips tag-pick">${tags.map(t => `<button class="pill ${(n.tags || []).includes(t.name) ? "on" : ""}" data-tag="${esc(t.name)}" style="--tc:${t.color}">${esc(t.name)}</button>`).join("")}</div>` : ""}
     ${secs.length ? `<hr><div class="menu-label">Move to section</div>
@@ -2626,6 +2724,8 @@ function noteMenu(n, x, y) {
       calPopup(at, n.due?.target, day => { n.due = { ...Due.pick(day), set: Due.todayIso() }; touch(); });
       return;
     }
+    if (d.repMore !== undefined) { openNote(n, { panel: "repeat" }); return; }
+    if (d.rep !== undefined) { setRepeat(n, Repeat.parse(d.rep) || null); touch(); return; }
     if (d.dlCal !== undefined) {
       calPopup(at, n.deadline?.target, day => { n.deadline = { ...Due.pick(day), set: Due.todayIso() }; touch(); }, undefined, "Deadline on");
       return;

@@ -68,6 +68,7 @@ an hour. To update, run `git pull` and then `./install.sh` again.
 - The `waiting` tag asks what the task waits for, and shows it on the card
 - Due dates in plain words, shown relative to today, or a specific day picked from a calendar (“pick a day…” in the task panel and the right-click menu)
 - A deadline apart from the due (due = when to work on it, deadline = when it must be done): set it the same way from “+ deadline” in the task or the right-click menu; its flag badge turns amber three days before and red on the day and after, Table has a Deadline column, the due filter and the sort picker take deadlines too, and Focus lists tasks whose deadline is three days off or less, or missed, first
+- Repeating tasks: “+ repeat” in the task or Repeat in the right-click menu, in plain words (“every monday”, “every weekday”, “every 2 weeks”, “every month on the 15th”, “every 12 march”, “3 days after done”). Marking one done archives it and puts a fresh one in its place with the next due, its subtasks unticked and its deadline the same distance away. The next due is always after today, so late ones don't pile up. Marking it not done takes the new one back, if you haven't changed it. A ↻ marks the tasks that repeat
 - Filters by search, due date, board, section and tag
 - **Show done** in the filter bar shows done tasks in the other views too; it starts off. Board keeps them in each board's Archive, Activity always counts them, and Focus always lists what got done today
 - Tasks can depend on other tasks; the Graph view draws who waits on whom

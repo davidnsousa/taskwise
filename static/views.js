@@ -687,6 +687,7 @@ const VIEWS = {
   bookmarks: { render: renderBookmarks },
   list: { render: renderList },
   contacts: { render: renderContacts },
+  templates: { render: renderTemplates },
 };
 
 // ---------- events shared by these views ----------

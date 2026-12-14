@@ -683,15 +683,21 @@ document.addEventListener("dragend", () => {
 });
 
 // ---------- the task panel: + contact ----------
-// Wires the "contacts" panel and the Contacts section of an open task.
-function contactPanel(n, o, touch) {
+const contactPanelHtml = () => `
+      <input type="search" id="nCtFilter" placeholder="filter contacts and lists…" style="display:none">
+      <div class="link-pick ct-pick-list" id="nCtPick"></div>
+      <div class="row"><input type="text" id="nCtName" placeholder="new contact: name" style="flex:1"><input type="text" id="nCtEmail" placeholder="email" style="flex:1.2"><button id="nCtAdd">Add & attach</button></div>
+`;
+// Wires the "contacts" panel of an open task or template (n), and the Contacts
+// section of a task. drawChips: shows the ones it has, elsewhere than there.
+function contactPanel(n, o, touch, drawChips) {
   const filter = $("#nCtFilter", o), pick = $("#nCtPick", o);
-  const renderChips = () => {
+  const renderChips = drawChips || (() => {
     const html = contactChips(n);
     $("#nCtChips", o).innerHTML = html;
     $("#nCtSec", o).hidden = !html;
     $("#nCtMail", o).hidden = taskEmails(n).length < 1;
-  };
+  });
   const renderPick = () => {
     const q = filter.value.toLowerCase();
     const mine = new Set(n.contacts || []);
@@ -725,7 +731,7 @@ function contactPanel(n, o, touch) {
   };
   $("#nCtAdd", o).onclick = addNew;
   $("#nCtName", o).onkeydown = $("#nCtEmail", o).onkeydown = e => { if (e.key === "Enter") addNew(); };
-  $("#nCtMail", o).onclick = e => taskEmailMenu(n, e.currentTarget);
+  if (!drawChips) $("#nCtMail", o).onclick = e => taskEmailMenu(n, e.currentTarget);
   renderPick(); renderChips();
   return () => { renderPick(); renderChips(); };
 }

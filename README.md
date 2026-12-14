@@ -69,13 +69,15 @@ an hour. To update, run `git pull` and then `./install.sh` again.
 - Due dates in plain words, shown relative to today, or a specific day picked from a calendar (“pick a day…” in the task panel and the right-click menu)
 - A deadline apart from the due (due = when to work on it, deadline = when it must be done): set it the same way from “+ deadline” in the task or the right-click menu; its flag badge turns amber three days before and red on the day and after, Table has a Deadline column, the due filter and the sort picker take deadlines too, and Focus lists tasks whose deadline is three days off or less, or missed, first
 - Repeating tasks: “+ repeat” in the task or Repeat in the right-click menu, in plain words (“every monday”, “every weekday”, “every 2 weeks”, “every month on the 15th”, “every 12 march”, “3 days after done”). Marking one done archives it and puts a fresh one in its place with the next due, its subtasks unticked and its deadline the same distance away. The next due is always after today, so late ones don't pile up. Marking it not done takes the new one back, if you haven't changed it. A ↻ marks the tasks that repeat
+- Skip this round, in a repeating task's menu or its repeat panel, moves it to its next due without counting it as done. Its subtasks start afresh, and you can undo it
+- Task templates: Save as template in a task's menu keeps its title, text, subtasks, tags, links and contacts (not its due, deadline or repeat). A new task shows your templates while it has no text; click one to fill it in. The Templates view lists them all, to add, edit or delete one (its text, tags, links, files and contacts), or start a task from one
 - Filters by search, due date, board, section and tag
 - **Show done** in the filter bar shows done tasks in the other views too; it starts off. Board keeps them in each board's Archive, Activity always counts them, and Focus always lists what got done today
 - Tasks can depend on other tasks; the Graph view draws who waits on whom
 - Each board has a folded Archive: done tasks go there, and any task can be archived
 
 **Views**
-- Board, List, Table, Agenda, Focus, Tags, Sections, Graph, Activity, Links and Contacts, on the keys 1 to 9, 0 and C. Each button shows its key, like Board (1); Settings can hide them
+- Board, List, Table, Agenda, Focus, Tags, Sections, Graph, Activity, Links, Contacts and Templates, on the keys 1 to 9, 0, C and T. Each button shows its key, like Board (1); Settings can hide them
 - Drag a card onto another lane to change it: in Agenda its due, in Tags its tag, in Sections its section, in Focus onto Today (due today) or the tag block (adds the tag)
 - Each Agenda lane shows the days it covers under its name: Today “Fri 4 Dec”, Next week “Mon 7 – Sun 13 Dec”, Later “from Fri 1 Jan”
 - Activity: a year of squares, one per day, shaded by tasks and subtasks done; click a day to see what they were

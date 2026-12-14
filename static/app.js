@@ -70,7 +70,7 @@ async function loadBoard() {
   ws = data.board;
   rev = data.rev;
   undoPast = []; undoFuture = []; undoBase = null;   // the history was of another version
-  ws.groups ||= []; ws.boards ||= []; ws.notes ||= []; ws.tags ||= []; ws.contacts ||= []; ws.contactLists ||= [];
+  ws.groups ||= []; ws.boards ||= []; ws.notes ||= []; ws.tags ||= []; ws.contacts ||= []; ws.contactLists ||= []; ws.templates ||= [];
   // notes done before taskwise kept doneAt: their last edit is the best guess
   // (usually the moment they were marked done); 1 = "long ago" when unknown
   // (an earlier version wrote 1 for all of them, so 1 is redone too)
@@ -292,7 +292,7 @@ function mergeDuplicateBookmarks() {
     });
   }
   if (!remap.size) return 0;
-  for (const n of ws.notes) if (n.links?.length) n.links = [...new Set(n.links.map(id => remap.get(id) || id))];
+  for (const n of [...ws.notes, ...ws.templates]) if (n.links?.length) n.links = [...new Set(n.links.map(id => remap.get(id) || id))];
   return remap.size;
 }
 
@@ -613,22 +613,41 @@ const keepRound = n => { if (n.repeat && !n.doneTicks?.length) n.round = n.body;
 const sameLines = (a, b) => { const k = s => s.split("\n").map(l => l.trim()).filter(Boolean).sort().join("\n"); return k(a) === k(b); };
 const repeatDay = n => (!n.due?.target && n.deadline?.target ? "deadline" : "due");
 const onDay = day => ({ ...Due.pick(day), set: Due.todayIso() });
-function addNextRound(n) {
-  const key = repeatDay(n), was = n[key]?.target;
-  const { target, rule } = Repeat.next(n.repeat, was, Due.todayIso());
-  const x = JSON.parse(JSON.stringify(n));
+// the text with every subtask open again, in the order it had
+function freshBody(n) {
+  const body = MD.reopen(n.body, n.doneTicks || []);
+  return n.round && sameLines(n.round, body) ? n.round : body;
+}
+// turn x into its next round, whose day comes after `after`; returns that day
+function toNextRound(x, after) {
+  const key = repeatDay(x), was = x[key]?.target;
+  const { target, rule } = Repeat.next(x.repeat, was, after);
+  x.body = x.round = freshBody(x);
   // what belongs to the round that's over
   for (const k of ["doneAt", "archived", "nextId", "waitingFor", "deps", "doneTicks"]) delete x[k];
-  Object.assign(x, { id: uid(), repeat: rule, created: nowSec(), updated: nowSec(), tags: n.tags.filter(t => t !== "done" && !OPEN_ONLY_TAGS.includes(t)) });
-  x.body = MD.reopen(n.body, n.doneTicks || []);
-  if (n.round && sameLines(n.round, x.body)) x.body = n.round;
-  x.round = x.body;
+  Object.assign(x, { repeat: rule, updated: nowSec(), tags: (x.tags || []).filter(t => t !== "done" && !OPEN_ONLY_TAGS.includes(t)) });
+  if (key === "due" && was && x.deadline?.target) x.deadline = onDay(Repeat.shift(x.deadline.target, was, target));
   x[key] = onDay(target);
-  if (key === "due" && was && n.deadline?.target) x.deadline = onDay(Repeat.shift(n.deadline.target, was, target));
+  return target;
+}
+function addNextRound(n) {
+  const x = JSON.parse(JSON.stringify(n));
+  const target = toNextRound(x, Due.todayIso());
+  Object.assign(x, { id: uid(), created: x.updated });
   n.nextId = x.id;
   placeAtEnd(x);
   const s = Due.status(target);
   toast(`${ICON.repeat} “${esc(n.title || "task")}” comes round again: <b>${esc(Due.pick(target).text)}</b> (${esc(s.label)}).`);
+}
+// Skip this round: the same task moves on to its next day, with nothing
+// counted as done. An early skip goes past the round it has, not just today.
+const skipAfter = n => { const day = n[repeatDay(n)]?.target || "", today = Due.todayIso(); return day > today ? day : today; };
+const skipTo = n => Repeat.next(n.repeat, n[repeatDay(n)]?.target, skipAfter(n)).target;
+function skipRound(n) {
+  const snapshot = JSON.stringify(ws);
+  const target = toNextRound(n, skipAfter(n));
+  save(); render();
+  offerUndo(`Skipped this round of “${esc(n.title || "task")}”. Next: <b>${esc(Due.pick(target).text)}</b>.`, snapshot);
 }
 // Marked not done again: the copy goes if nothing was done with it. If it was,
 // it carries on repeating and this one stops, so there aren't two of them.
@@ -698,8 +717,8 @@ function renderMain() {
   const main = $("#main");
   main.classList.toggle("table-mode", ui.view === "table");
   main.dataset.view = ui.view;
-  // the Contacts view has its own bar in place of the task filters
-  $("#filters").hidden = ui.view === "contacts";
+  // the Contacts view has its own bar in place of the task filters, Templates needs none
+  $("#filters").hidden = ui.view === "contacts" || ui.view === "templates";
   $("#ctFilters").hidden = ui.view !== "contacts";
   if (ui.view === "table") renderTable(main);
   else if (typeof VIEWS !== "undefined" && VIEWS[ui.view]) VIEWS[ui.view].render(main);
@@ -1825,9 +1844,9 @@ function closeModal() { $(".overlay")?.remove(); }
 document.addEventListener("keydown", e => {
   const o = $(".overlay");
   if (e.key === "Escape" && o) { e.preventDefault(); o._close?.(); return; }
-  if (e.key === "/" && !o && !e.target.matches("input, textarea, select")) { e.preventDefault(); $(ui.view === "contacts" ? "#ctSearch" : "#search").focus(); }
-  // 1-9, 0 and C pick a view (each button's data-key)
-  if (/^[0-9c]$/i.test(e.key) && !o && !e.ctrlKey && !e.metaKey && !e.altKey && !e.target.matches("input, textarea, select, [contenteditable]")) {
+  if (e.key === "/" && !o && ui.view !== "templates" && !e.target.matches("input, textarea, select")) { e.preventDefault(); $(ui.view === "contacts" ? "#ctSearch" : "#search").focus(); }
+  // 1-9, 0, C and T pick a view (each button's data-key)
+  if (/^[0-9ct]$/i.test(e.key) && !o && !e.ctrlKey && !e.metaKey && !e.altKey && !e.target.matches("input, textarea, select, [contenteditable]")) {
     const b = $(`#viewSeg button[data-key="${e.key.toLowerCase()}"]`);
     if (b) { ui.view = b.dataset.view; saveSettings(); render(); }
   }
@@ -2202,6 +2221,80 @@ function mdFormat(ta, k) {
   return mdReplace(ta, l0, l1, out, l0, l0 + out.length);
 }
 
+// The links panel of a task or a template (n): tick links to add them, paste a
+// new address or pick files. New ones are kept on board(); changed() runs
+// after every change. Returns the function that redraws the list.
+const linkPanelHtml = () => `
+      <input type="search" id="nLinkFilter" placeholder="filter links…" style="display:none">
+      <div class="link-pick" id="nLinks"></div>
+      <div class="row"><input type="text" id="nNewUrl" placeholder="add a new link: https://… or a path" style="flex:1.4"><input type="text" id="nNewName" placeholder="name (optional)" style="flex:1"><button id="nAddUrl">Add & link</button>
+        <button id="nAddFile" title="Choose local files to add to this board's Links and link here">${ICON.file} Files…</button><button id="nAddFolder" title="Choose a local folder">${ICON.folder}</button></div>
+`;
+function linkPanel(n, o, changed, board = () => boardOf(n)) {
+  const allBms = () => ws.boards.filter(b => !asleep(b) || b.id === board()?.id).flatMap(b => (b.bookmarks || []).map(x => ({ x, b })));
+  const linkFilter = $("#nLinkFilter", o);
+  if (allBms().length > 8) linkFilter.style.display = "";
+  const renderLinks = () => {
+    const q = linkFilter.value.toLowerCase();
+    const items = allBms().filter(({ x, b }) => !q || (x.title + " " + x.url + " " + folderPath(b, x.folderId).join(" ")).toLowerCase().includes(q));
+    // the board it belongs to first
+    const home = board()?.id;
+    items.sort((a, b) => (a.b.id === home ? 0 : 1) - (b.b.id === home ? 0 : 1));
+    let last = null, html = "";
+    for (const { x, b } of items) {
+      if (b !== last) { html += `<div class="grp">${esc(group(b.groupId)?.name || "")} › ${esc(b.name)}</div>`; last = b; }
+      const fp = folderPath(b, x.folderId).join(" › ");
+      html += `<label><input type="checkbox" data-bm="${x.id}" ${(n.links || []).includes(x.id) ? "checked" : ""}>${fav(x.url)}${esc(x.title)} <span class="u">${fp ? `${esc(fp)} · ` : ""}${esc(hostOf(x.url))}</span></label>`;
+    }
+    $("#nLinks", o).innerHTML = html || `<div class="none">${allBms().length ? "no match" : "No links yet — add one below, or with + in a board's Links."}</div>`;
+  };
+  renderLinks();
+  linkFilter.oninput = renderLinks;
+  $("#nLinks", o).onchange = e => {
+    const id = e.target.dataset.bm; if (!id) return;
+    n.links ||= [];
+    n.links = e.target.checked ? [...n.links, id] : n.links.filter(x => x !== id);
+    changed();
+  };
+  const addUrl = () => {
+    const url = safeUrl($("#nNewUrl", o).value);
+    if (!url) return;
+    const b = board(); if (!b) return;
+    // the same address already bookmarked (on any board): link that one
+    const dup = findBookmarkByUrl(url, b);
+    const name = $("#nNewName", o).value.trim();
+    const x = dup ? dup.b : { id: uid(), url, title: name || (isLocal(url) ? baseName(url) : hostOf(url)) };
+    if (!dup) { b.bookmarks ||= []; b.bookmarks.push(x); }
+    n.links ||= [];
+    if (!n.links.includes(x.id)) n.links.push(x.id);
+    $("#nNewUrl", o).value = "";
+    $("#nNewName", o).value = "";
+    $("#nNewUrl", o).focus();
+    renderLinks(); changed();
+    if (dup) toast(`Already in Links (“${esc(x.title)}” in ${bmWhere(dup)}) — linked it.`);
+  };
+  $("#nAddUrl", o).onclick = addUrl;
+  const addPicked = async kind => {
+    const items = await pickPaths(kind, kind === "file");
+    if (!items.length) return;
+    const b = board(); if (!b) return;
+    b.bookmarks ||= [];
+    n.links ||= [];
+    for (const it of items) {
+      // reuse a bookmark for the same path (this board's first, then any board's)
+      let x = findBookmarkByUrl(it.url, b)?.b;
+      if (!x) { x = { id: uid(), url: it.url, title: it.title }; b.bookmarks.push(x); }
+      if (!n.links.includes(x.id)) n.links.push(x.id);
+    }
+    renderLinks(); changed();
+  };
+  $("#nAddFile", o).onclick = () => addPicked("file");
+  $("#nAddFolder", o).onclick = () => addPicked("folder");
+  $("#nNewUrl", o).onkeydown = e => { if (e.key === "Enter") addUrl(); };
+  $("#nNewName", o).onkeydown = e => { if (e.key === "Enter") addUrl(); };
+  return renderLinks;
+}
+
 function openNote(n, { panel = null, fresh = false } = {}) {
   if (!n) return;
   n.body ||= "";
@@ -2217,6 +2310,7 @@ function openNote(n, { panel = null, fresh = false } = {}) {
       <label class="f" style="flex:1.3">Board<select id="nBoard">${boardOptions(n.boardId, { allowAsleep: false })}</select></label>
       <label class="f" style="flex:1">Section<select id="nSection">${sectionOptions()}</select></label>
     </div></div>
+    <div class="ne-tpl" id="nTpl" hidden></div>
     <div class="md-bar" id="nMdBar">${MD_BAR.map(x => x ? `<button type="button" data-md="${x.k}" title="${x.t}">${x.i}</button>` : `<span class="sep"></span>`).join("")}</div>
     <textarea class="ne-src" id="nSrc" placeholder="# Title" spellcheck="true"></textarea>
     <div class="ne-preview ${settings.previewClosed ? "closed" : ""}" id="nPreview">
@@ -2240,18 +2334,14 @@ function openNote(n, { panel = null, fresh = false } = {}) {
     <div class="ne-panel" data-panel="repeat" hidden>
       <div class="due-row"><input type="text" id="nRep" placeholder="doesn't repeat" value="${esc(n.repeat?.text || "")}" title="Type it the way you'd say it: “every monday”, “every 2 weeks”, “every month on the 15th”, “3 days after done”"><span class="due-preview" id="nRepPrev"></span></div>
       <div class="due-chips rep-chips">${REPEAT_CHIPS.map(c => `<button data-rep="${c}">${c}</button>`).join("")}<button data-rep="1 week after done" title="Counted from the day you finish it, not from its due">1 week after done</button><button data-rep="">clear</button></div>
-      <div class="hint">When you mark it done, it goes to the archive and a new one takes its place with the next due.</div>
+      <div class="rep-foot"><span class="hint">When you mark it done, it goes to the archive and a new one takes its place with the next due.</span>
+        <button id="nSkip" title="Move on to the next one without marking this done">Skip this round</button></div>
     </div>
     <div class="ne-panel" data-panel="links" hidden>
-      <input type="search" id="nLinkFilter" placeholder="filter links…" style="display:none">
-      <div class="link-pick" id="nLinks"></div>
-      <div class="row"><input type="text" id="nNewUrl" placeholder="add a new link: https://… or a path" style="flex:1.4"><input type="text" id="nNewName" placeholder="name (optional)" style="flex:1"><button id="nAddUrl">Add & link</button>
-        <button id="nAddFile" title="Choose local files to add to this board's Links and link here">${ICON.file} Files…</button><button id="nAddFolder" title="Choose a local folder">${ICON.folder}</button></div>
+      ${linkPanelHtml()}
     </div>
     <div class="ne-panel" data-panel="contacts" hidden>
-      <input type="search" id="nCtFilter" placeholder="filter contacts and lists…" style="display:none">
-      <div class="link-pick ct-pick-list" id="nCtPick"></div>
-      <div class="row"><input type="text" id="nCtName" placeholder="new contact: name" style="flex:1"><input type="text" id="nCtEmail" placeholder="email" style="flex:1.2"><button id="nCtAdd">Add & attach</button></div>
+      ${contactPanelHtml()}
     </div>
     <div class="ne-panel" data-panel="deps" hidden>
       <input type="search" id="nDepFilter" placeholder="find the task this one waits on…">
@@ -2343,7 +2433,22 @@ function openNote(n, { panel = null, fresh = false } = {}) {
   requestAnimationFrame(fit);
   renderView();
   if (fresh) { src.focus(); src.setSelectionRange(src.value.length, src.value.length); }
-  src.oninput = () => { Object.assign(n, parseSource(src.value)); if (n.repeat) keepRound(n); fit(); renderView(); touch(); };
+  src.oninput = () => { Object.assign(n, parseSource(src.value)); if (n.repeat) keepRound(n); fit(); renderView(); renderTpl(); touch(); };
+  // a new task with no text yet can start from a template
+  const tpl = $("#nTpl", o);
+  const renderTpl = () => { tpl.hidden = !fresh || !ws.templates.length || !!n.body.trim(); };
+  tpl.innerHTML = `<span class="lbl">From template</span>${ws.templates.map(t => `<button data-tpl="${t.id}">${esc(t.title)}</button>`).join("")}`;
+  renderTpl();
+  tpl.addEventListener("mousedown", e => e.preventDefault());   // the text keeps the focus
+  tpl.addEventListener("click", e => {
+    const t = ws.templates.find(x => x.id === e.target.closest("[data-tpl]")?.dataset.tpl); if (!t) return;
+    applyTemplate(n, t);
+    src.value = noteSource(n);
+    fit(); renderView(); renderTpl(); renderTags(); touch(); o._refresh();
+    // the title is the part to change: "# " and then the title, selected
+    const at = src.value.indexOf(n.title);
+    src.focus(); src.setSelectionRange(at, at + n.title.length);
+  });
   // the bar over the text: buttons that add Markdown, without taking the focus
   const bar = $("#nMdBar", o);
   bar.addEventListener("mousedown", e => e.preventDefault());
@@ -2469,7 +2574,9 @@ function openNote(n, { panel = null, fresh = false } = {}) {
   // to a day it falls on; dayWas is the due (or deadline) to go back to
   const repIn = $("#nRep", o), repPrev = $("#nRepPrev", o);
   let dayWas;
+  $("#nSkip", o).onclick = () => { o._close(); skipRound(n); };
   const showRep = () => {
+    $("#nSkip", o).hidden = !n.repeat || isDone(n);
     const r = Repeat.parse(repIn.value);
     repPrev.className = `due-preview${r === null ? " bad" : ""}`;
     if (r === "") repPrev.textContent = "doesn't repeat";
@@ -2529,66 +2636,7 @@ function openNote(n, { panel = null, fresh = false } = {}) {
   };
 
   // links
-  const allBms = () => ws.boards.filter(b => !asleep(b) || b.id === n.boardId).flatMap(b => (b.bookmarks || []).map(x => ({ x, b })));
-  const linkFilter = $("#nLinkFilter", o);
-  if (allBms().length > 8) linkFilter.style.display = "";
-  const renderLinks = () => {
-    const q = linkFilter.value.toLowerCase();
-    const items = allBms().filter(({ x, b }) => !q || (x.title + " " + x.url + " " + folderPath(b, x.folderId).join(" ")).toLowerCase().includes(q));
-    // this note's own board first
-    items.sort((a, b) => (a.b.id === n.boardId ? 0 : 1) - (b.b.id === n.boardId ? 0 : 1));
-    let last = null, html = "";
-    for (const { x, b } of items) {
-      if (b !== last) { html += `<div class="grp">${esc(group(b.groupId)?.name || "")} › ${esc(b.name)}</div>`; last = b; }
-      const fp = folderPath(b, x.folderId).join(" › ");
-      html += `<label><input type="checkbox" data-bm="${x.id}" ${(n.links || []).includes(x.id) ? "checked" : ""}>${fav(x.url)}${esc(x.title)} <span class="u">${fp ? `${esc(fp)} · ` : ""}${esc(hostOf(x.url))}</span></label>`;
-    }
-    $("#nLinks", o).innerHTML = html || `<div class="none">${allBms().length ? "no match" : "No links yet — add one below, or with + in a board's Links."}</div>`;
-  };
-  renderLinks();
-  linkFilter.oninput = renderLinks;
-  $("#nLinks", o).onchange = e => {
-    const id = e.target.dataset.bm; if (!id) return;
-    n.links ||= [];
-    n.links = e.target.checked ? [...n.links, id] : n.links.filter(x => x !== id);
-    touch(); renderLinkChips();
-  };
-  const addUrl = () => {
-    const url = safeUrl($("#nNewUrl", o).value);
-    if (!url) return;
-    const b = boardOf(n);
-    // the same address already bookmarked (on any board): link that one
-    const dup = findBookmarkByUrl(url, b);
-    const name = $("#nNewName", o).value.trim();
-    const x = dup ? dup.b : { id: uid(), url, title: name || (isLocal(url) ? baseName(url) : hostOf(url)) };
-    if (!dup) { b.bookmarks ||= []; b.bookmarks.push(x); }
-    n.links ||= [];
-    if (!n.links.includes(x.id)) n.links.push(x.id);
-    $("#nNewUrl", o).value = "";
-    $("#nNewName", o).value = "";
-    $("#nNewUrl", o).focus();
-    touch(); renderLinks(); renderLinkChips();
-    if (dup) toast(`Already in Links (“${esc(x.title)}” in ${bmWhere(dup)}) — linked it.`);
-  };
-  $("#nAddUrl", o).onclick = addUrl;
-  const addPicked = async kind => {
-    const items = await pickPaths(kind, kind === "file");
-    if (!items.length) return;
-    const b = boardOf(n);
-    b.bookmarks ||= [];
-    n.links ||= [];
-    for (const it of items) {
-      // reuse a bookmark for the same path (this board's first, then any board's)
-      let x = findBookmarkByUrl(it.url, b)?.b;
-      if (!x) { x = { id: uid(), url: it.url, title: it.title }; b.bookmarks.push(x); }
-      if (!n.links.includes(x.id)) n.links.push(x.id);
-    }
-    touch(); renderLinks(); renderLinkChips();
-  };
-  $("#nAddFile", o).onclick = () => addPicked("file");
-  $("#nAddFolder", o).onclick = () => addPicked("folder");
-  $("#nNewUrl", o).onkeydown = e => { if (e.key === "Enter") addUrl(); };
-  $("#nNewName", o).onkeydown = e => { if (e.key === "Enter") addUrl(); };
+  const renderLinks = linkPanel(n, o, () => { touch(); renderLinkChips(); });
 
   // contacts and lists
   refreshContacts = contactPanel(n, o, touch);
@@ -2695,11 +2743,13 @@ function noteMenu(n, x, y) {
   popMenu(at, `
     <button data-m="open">${ICON.edit} Open</button>
     <button data-m="done">${ICON.check} ${isDone(n) ? "Mark not done" : "Mark done"}</button>
+    ${n.repeat && !isDone(n) ? `<button data-m="skip" title="Move on to the next one without marking this done">${ICON.repeat} Skip this round<span class="menu-x">next ${esc(Due.pick(skipTo(n)).text)}</span></button>` : ""}
     <button data-m="deps">${ICON.dep} Depends on…</button>
     <button data-m="links">${ICON.link} Add link or file…</button>
     <button data-m="contacts">${ICON.users} Add contact or list…</button>
     ${taskEmails(n).length ? `<button data-m="email">${ICON.mail} Email contacts…</button>` : ""}
     <button data-m="archive">${ICON.archive} ${inArchive(n) ? "Restore from archive" : "Archive"}</button>
+    <button data-m="template" title="Start new tasks with this one's text, subtasks, tags, links and contacts">${ICON.copy} Save as template</button>
     <hr><div class="menu-label">Due ${due}</div>
     <div class="menu-chips">${DUE_CHIPS.map(c => `<button data-due="${c}">${c}</button>`).join("")}<button data-cal-open="">${ICON.calendar} pick a day…</button>${n.due ? `<button data-due="">clear</button>` : ""}</div>
     <div class="menu-label">Deadline ${n.deadline?.target ? dlChip(n) : ""}</div>
@@ -2753,6 +2803,8 @@ function noteMenu(n, x, y) {
         break;
       }
       case "done": toggleDone(n); break;
+      case "skip": skipRound(n); break;
+      case "template": saveTemplate(n); break;
       case "delete": deleteNote(n); break;
       case "email": taskEmailMenu(n, at); break;
       case "contacts": contactPickMenu(n, at); break;
@@ -2961,7 +3013,7 @@ async function openSettings() {
     const name = e.target.value.trim().toLowerCase().replace(/\s+/g, "-");
     if (!name || name === t.name) { e.target.value = t.name; return; }
     if (ws.tags.some(x => x.name === name)) ws.tags = ws.tags.filter(x => x !== t);   // renaming onto an existing tag merges them
-    ws.notes.forEach(n => { if ((n.tags || []).includes(t.name)) n.tags = [...new Set(n.tags.map(x => (x === t.name ? name : x)))]; });
+    [...ws.notes, ...ws.templates].forEach(n => { if ((n.tags || []).includes(t.name)) n.tags = [...new Set(n.tags.map(x => (x === t.name ? name : x)))]; });
     if (ui.tags[t.name]) { ui.tags[name] = ui.tags[t.name]; delete ui.tags[t.name]; }
     t.name = name;
     save(); renderTagList();
@@ -2970,7 +3022,7 @@ async function openSettings() {
     const i = e.target.closest("[data-del]")?.dataset.del; if (i === undefined) return;
     const t = ws.tags[i];
     ws.tags.splice(i, 1);
-    ws.notes.forEach(n => { n.tags = (n.tags || []).filter(x => x !== t.name); });
+    [...ws.notes, ...ws.templates].forEach(n => { n.tags = (n.tags || []).filter(x => x !== t.name); });
     delete ui.tags[t.name];
     save(); renderTagList();
   });

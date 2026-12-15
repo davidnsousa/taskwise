@@ -1,8 +1,11 @@
-// Task templates, and the view that lists them.
+// Task and email templates, and the view that lists them.
 //
 // ws.templates = [{ id, title, body, tags, links, contacts }], saved from a
 // task and offered in a new one while it has no text. The title names it:
 // saving another with the same title replaces it.
+// ws.mailTemplates = [{ id, title, subject, body, contacts }]: emails to start
+// from. The title is only their name here; contacts are who they go to, if
+// always the same people.
 const tplByTitle = title => ws.templates.find(t => t.title.toLowerCase() === title.trim().toLowerCase());
 function saveTemplate(n) {
   const title = (n.title || "").trim();
@@ -31,11 +34,13 @@ function applyTemplate(n, t) {
 // ---------- the Templates view ----------
 
 function renderTemplates(main) {
-  const list = ws.templates.slice().sort((a, b) => a.title.localeCompare(b.title, undefined, { sensitivity: "base", numeric: true }));
+  const byTitle = l => l.slice().sort((a, b) => a.title.localeCompare(b.title, undefined, { sensitivity: "base", numeric: true }));
+  const list = byTitle(ws.templates), mails = byTitle(ws.mailTemplates);
   const att = (icon, text) => `<span class="tpl-att">${icon}${esc(text)}</span>`;
+  const peopleOf = t => t.contacts.map(ctItem).filter(Boolean).map(it => att(it.kind === "list" ? ICON.users : ICON.user, ctLabel(it)));
   const card = t => {
     const links = t.links.map(bookmark).filter(Boolean).map(x => att(ICON.link, x.b.title || hostOf(x.b.url)));
-    const people = t.contacts.map(ctItem).filter(Boolean).map(it => att(it.kind === "list" ? ICON.users : ICON.user, ctLabel(it)));
+    const people = peopleOf(t);
     return `<div class="tpl-card" data-tpl="${t.id}" title="Click to edit">
       <div class="title">${esc(t.title)}</div>
       ${t.body.trim() ? `<div class="body md">${MD.render(t.body)}</div>` : ""}
@@ -45,20 +50,48 @@ function renderTemplates(main) {
         <button class="ghost icon" data-tact="delete" title="Delete template">${ICON.x}</button></div>
     </div>`;
   };
+  const mailCard = t => {
+    const people = peopleOf(t);
+    return `<div class="tpl-card" data-mtpl="${t.id}" title="Click to edit">
+      <div class="title">${esc(t.title)}</div>
+      ${t.subject ? `<div class="tpl-subject"><span class="muted">Subject</span> ${esc(t.subject)}</div>` : ""}
+      ${t.body.trim() ? `<div class="body tpl-mail">${esc(t.body)}</div>` : ""}
+      ${people.length ? `<div class="meta">${people.join("")}</div>` : ""}
+      <div class="tpl-acts"><button class="primary" data-tact="mail-use">${ICON.mail} New email</button>
+        <button data-tact="mail-edit">${ICON.edit} Edit</button><span class="spacer"></span>
+        ${t.body.trim() ? `<button class="ghost icon" data-tact="mail-copy" title="Copy the text">${ICON.copy}</button>` : ""}
+        <button class="ghost icon" data-tact="mail-delete" title="Delete template">${ICON.x}</button></div>
+    </div>`;
+  };
+  const block = (icon, name, act, cards, none) => `<section class="tpl-block">
+      <div class="ct-head">${icon}<h2>${name}</h2><span class="n">${cards.length}</span><span class="spacer"></span>
+        <button class="ghost" data-tact="${act}">${ICON.plusSm} New ${name === "Tasks" ? "task" : "email"} template</button></div>
+      ${cards.length ? `<div class="tpl-grid">${cards.join("")}</div>` : `<div class="tpl-empty">${none}</div>`}
+    </section>`;
   keepScroll(main, () => {
-    main.innerHTML = `<div class="vwrap">
-      ${vbar(`<span class="focus-sum"><b>${list.length}</b> template${list.length === 1 ? "" : "s"}</span>
-        <button class="ghost vbar-add" data-tact="new">${ICON.plusSm} New template</button>`)}
-      ${list.length ? `<div class="tpl-grid">${list.map(card).join("")}</div>`
-        : `<div class="tpl-empty"><b>No templates yet.</b><div class="muted">Make one here, or choose Save as template in any task's menu. It keeps the title, text, subtasks, tags, links and contacts.</div></div>`}
+    main.innerHTML = `<div class="vwrap tplv">
+      ${block(ICON.check, "Tasks", "new", list.map(card), `<b>No task templates yet.</b><div class="muted">Make one here, or choose Save as template in any task's menu. It keeps the title, text, subtasks, tags, links and contacts.</div>`)}
+      ${block(ICON.mail, "Emails", "mail-new", mails.map(mailCard), `<b>No email templates yet.</b><div class="muted">Write an email you send often once, then start new ones from it. It keeps the subject, the text and who it goes to.</div>`)}
     </div>`;
   });
 }
 $("#main").addEventListener("click", e => {
   if (ui.view !== "templates" || e.target.closest("a")) return;
   const t = ws.templates.find(x => x.id === e.target.closest("[data-tpl]")?.dataset.tpl);
+  const m = ws.mailTemplates.find(x => x.id === e.target.closest("[data-mtpl]")?.dataset.mtpl);
   const btn = e.target.closest("[data-tact]");
-  switch (btn?.dataset.tact || (t && "edit")) {
+  switch (btn?.dataset.tact || (t && "edit") || (m && "mail-edit")) {
+    case "mail-new": editMailTemplate(null); break;
+    case "mail-use": mailFromTemplate(m, btn); break;
+    case "mail-edit": editMailTemplate(m); break;
+    case "mail-copy": copyText(m.body).then(() => toast("Text copied.")); break;
+    case "mail-delete": {
+      const snapshot = JSON.stringify(ws);
+      ws.mailTemplates = ws.mailTemplates.filter(x => x !== m);
+      save(); render();
+      offerUndo(`Deleted the template “${esc(m.title)}”.`, snapshot);
+      break;
+    }
     case "new": editTemplate(null); break;
     case "use": taskFromTemplate(t, btn); break;
     case "edit": editTemplate(t); break;
@@ -150,6 +183,67 @@ function editTemplate(t) {
     if (err) { $("#tErr", o).textContent = err; src.focus(); return; }
     Object.assign(x, { title, body: MD.reopen(body, []) });
     if (t) ws.templates = ws.templates.map(y => (y.id === x.id ? x : y)); else ws.templates.push(x);
+    closeModal(); save(); render();
+  };
+}
+
+// a new email from a template, in the app picked in Settings; asks between To,
+// CC and BCC when the template says who it goes to
+function mailFromTemplate(t, anchor) {
+  const emails = taskEmails(t);
+  if (!emails.length) { emailTo([], "to", t.subject, t); return; }
+  popMenu(anchor, `<div class="menu-label">${emails.length} address${emails.length === 1 ? "" : "es"}</div>
+    <button data-m="to">${ICON.mail} New email</button>
+    <button data-m="cc">${ICON.mail} New email, as CC</button>
+    <button data-m="bcc">${ICON.mail} New email, as BCC</button>
+    <button data-m="none">${ICON.mail} New email, to nobody yet</button>`,
+    d => (d.m === "none" ? emailTo([], "to", t.subject, t) : emailTo(emails, d.m, t.subject, t)));
+}
+
+// add (t = null) or edit an email template
+function editMailTemplate(t) {
+  // contacts added here are new to the address book too: cancelling puts all back
+  const snapshot = JSON.stringify(ws);
+  const x = t ? JSON.parse(JSON.stringify(t)) : { id: uid(), title: "", subject: "", body: "", contacts: [] };
+  const o = modal(`<h3>${t ? "Edit email template" : "New email template"}</h3>
+    <label class="f">Template name<input type="text" id="mName" placeholder="what to call it here"></label>
+    <label class="f">Subject<input type="text" id="mSubject" spellcheck="true"></label>
+    <label class="f">Text<textarea class="tpl-src" id="mBody" spellcheck="true"></textarea></label>
+    <div class="section-f"><span class="lbl">Goes to <span class="hint">(optional)</span></span><div class="tpl-atts ne-meta"><span id="mAtt" class="tpl-chips"></span>
+      <button class="ne-add" id="mPeople">${ICON.plusSm} contact</button></div></div>
+    <div class="ne-panel" id="mPanel" hidden>${contactPanelHtml()}</div>
+    <div id="mErr" class="due-preview bad"></div>
+    <div class="foot"><div class="spacer"></div><button id="mCancel">Cancel</button><button class="primary" id="mOk">${t ? "Save" : "Add template"}</button></div>`, "wide");
+  const name = $("#mName", o), panel = $("#mPanel", o);
+  name.value = x.title; $("#mSubject", o).value = x.subject; $("#mBody", o).value = x.body;
+  (t ? $("#mBody", o) : name).focus();
+  const paintAtts = () => {
+    $("#mAtt", o).innerHTML = x.contacts.map(id => {
+      const it = ctItem(id);
+      return it ? `<span class="tpl-att">${it.kind === "list" ? ICON.users : ICON.user}${esc(ctLabel(it))}<button class="ghost icon" data-off="${id}" title="Take it off">${ICON.x}</button></span>` : "";
+    }).join("");
+  };
+  const drawContacts = contactPanel(x, o, () => {}, paintAtts);
+  $("#mAtt", o).onclick = e => {
+    const id = e.target.closest("[data-off]")?.dataset.off; if (!id) return;
+    x.contacts = x.contacts.filter(y => y !== id);
+    drawContacts();
+  };
+  $("#mPeople", o).onclick = e => {
+    panel.hidden = !panel.hidden;
+    e.currentTarget.classList.toggle("on", !panel.hidden);
+    if (!panel.hidden) $("input:not([style*='none'])", panel)?.focus();
+  };
+  o._close = () => { closeModal(); ws = JSON.parse(snapshot); render(); };
+  $("#mCancel", o).onclick = () => o._close();
+  $("#mOk", o).onclick = () => {
+    const subject = $("#mSubject", o).value.trim(), body = $("#mBody", o).value.trimEnd();
+    const title = name.value.trim() || subject;   // the subject will do as a name
+    const same = ws.mailTemplates.find(y => y.id !== x.id && y.title.toLowerCase() === title.toLowerCase());
+    const err = !title ? "Give it a name or a subject." : same ? `There is already an email template called “${title}”.` : "";
+    if (err) { $("#mErr", o).textContent = err; name.focus(); return; }
+    Object.assign(x, { title, subject, body });
+    if (t) ws.mailTemplates = ws.mailTemplates.map(y => (y.id === x.id ? x : y)); else ws.mailTemplates.push(x);
     closeModal(); save(); render();
   };
 }

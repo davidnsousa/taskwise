@@ -71,6 +71,7 @@ an hour. To update, run `git pull` and then `./install.sh` again.
 - Repeating tasks: “+ repeat” in the task or Repeat in the right-click menu, in plain words (“every monday”, “every weekday”, “every 2 weeks”, “every month on the 15th”, “every 12 march”, “3 days after done”). Marking one done archives it and puts a fresh one in its place with the next due, its subtasks unticked and its deadline the same distance away. The next due is always after today, so late ones don't pile up. Marking it not done takes the new one back, if you haven't changed it. A ↻ marks the tasks that repeat
 - Skip this round, in a repeating task's menu or its repeat panel, moves it to its next due without counting it as done. Its subtasks start afresh, and you can undo it
 - Task templates: Save as template in a task's menu keeps its title, text, subtasks, tags, links and contacts (not its due, deadline or repeat). A new task shows your templates while it has no text; click one to fill it in. The Templates view lists them all, to add, edit or delete one (its text, tags, links, files and contacts), or start a task from one
+- Email templates, in the Templates view under the task ones: a name, a subject, a text and, if you like, the contacts and lists it goes to. New email opens a new message with all of it in the app picked in Settings › Email, as To, CC or BCC; a copy button takes just the text. A text too long for a link is copied, to paste into the message
 - Filters by search, due date, board, section and tag
 - **Show done** in the filter bar shows done tasks in the other views too; it starts off. Board keeps them in each board's Archive, Activity always counts them, and Focus always lists what got done today
 - Tasks can depend on other tasks; the Graph view draws who waits on whom
@@ -97,7 +98,7 @@ an hour. To update, run `git pull` and then `./install.sh` again.
 - Add contacts or whole lists to a task with **+ contact** in its panel (where you can also add a new contact on the spot), or from the task's right-click menu › Add contact or list…
 - On a task, links and files sit on one row and contacts and lists on the row under it
 - Clicking (or right-clicking) a contact or list on a task opens its details with every option under them. A contact shows its email, note, fields and lists, each value with a copy button and web addresses as links; a list shows its members' names. The options: new email to them as To, CC or BCC (the task's title is the subject), copy the addresses, edit, or remove from the task. The task's own menu can email everyone on it
-- Settings › Email picks how messages open: Outlook (web), Gmail (web) or your default mail app. It starts unset. The chosen app's To, CC and BCC links can be edited there (with `{addresses}`, `{subject}` and `{mailto}`), and reset to their defaults
+- Settings › Email picks how messages open: Outlook (web), Gmail (web) or your default mail app. It starts unset. The chosen app's To, CC and BCC links can be edited there (with `{addresses}`, `{subject}`, `{mailto}` and `{body}`, an email template's text), and reset to their defaults
 
 ## Network use
 

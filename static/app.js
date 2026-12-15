@@ -70,7 +70,7 @@ async function loadBoard() {
   ws = data.board;
   rev = data.rev;
   undoPast = []; undoFuture = []; undoBase = null;   // the history was of another version
-  ws.groups ||= []; ws.boards ||= []; ws.notes ||= []; ws.tags ||= []; ws.contacts ||= []; ws.contactLists ||= []; ws.templates ||= [];
+  ws.groups ||= []; ws.boards ||= []; ws.notes ||= []; ws.tags ||= []; ws.contacts ||= []; ws.contactLists ||= []; ws.templates ||= []; ws.mailTemplates ||= [];
   // notes done before taskwise kept doneAt: their last edit is the best guess
   // (usually the moment they were marked done); 1 = "long ago" when unknown
   // (an earlier version wrote 1 for all of them, so 1 is redone too)
@@ -2928,7 +2928,7 @@ async function openSettings() {
     <label class="muted"><input type="checkbox" id="sViewKeys"> Show each view's key next to its name, like Board (1)</label>
     <div class="section-f"><span class="lbl">Email</span>
       <div class="row"><label class="f" style="flex:1">Email with<select id="sEmail">${EMAIL_APPS.map(a => `<option value="${a.id}">${a.name}</option>`).join("")}</select></label></div>
-      <div class="muted">Used by <b>New email</b> on contacts and lists: it opens a new message to them in this app.</div>
+      <div class="muted">Used by <b>New email</b> on contacts, lists and email templates: it opens a new message in this app.</div>
       <div class="email-links" id="sEmailLinks"></div>
     </div>
     <div class="section-f"><span class="lbl">Data folder</span>
@@ -2960,7 +2960,7 @@ async function openSettings() {
     const edited = settings.emailLinks?.[app.id] || {};
     box.innerHTML = ["to", "cc", "bcc"].map(k => `<label class="f el"><span class="el-k">${k === "to" ? "To" : k.toUpperCase()}</span>
         <input type="text" data-el="${k}" spellcheck="false" class="${edited[k] ? "edited" : ""}"></label>`).join("")
-      + `<div class="el-foot"><span class="hint">In a link: <code>{addresses}</code> <code>{subject}</code> <code>{mailto}</code> (a whole mailto: address, for apps that take one)</span>
+      + `<div class="el-foot"><span class="hint">In a link: <code>{addresses}</code> <code>{subject}</code> <code>{mailto}</code> (a whole mailto: address, for apps that take one) <code>{body}</code> (an email template's text)</span>
         <button class="ghost" id="sElReset" ${Object.keys(edited).length ? "" : "disabled"}>Reset to default</button></div>`;
     $$("[data-el]", box).forEach(i => { i.value = emailLink(app, i.dataset.el); });
   };

@@ -962,11 +962,15 @@ body.app-offline #offline { display: flex; }
 .tpl-acts { display: flex; align-items: center; gap: 6px; margin-top: 2px; }
 .tpl-acts button { height: 28px; }
 .tpl-att { display: inline-flex; align-items: center; gap: 4px; min-height: 20px; padding: 0 7px; border-radius: 6px; background: var(--chip); color: var(--muted); font-size: calc(11px * var(--ui-scale)); }
-#tAtt { display: contents; }
+#tAtt, .tpl-chips { display: contents; }
 .tpl-home { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: calc(12px * var(--ui-scale)); }
 .tpl-home select { width: auto; }
 .tpl-att button { width: 18px; height: 18px; margin-right: -4px; }
-.tpl-empty { padding: 48px 20px; text-align: center; }
+.tpl-empty { padding: 32px 20px; text-align: center; }
+.vwrap.tplv { gap: 28px; }
+.tpl-block { display: flex; flex-direction: column; gap: 10px; }
+.tpl-subject { font-size: calc(12.5px * var(--ui-scale)); }
+.tpl-card .tpl-mail { white-space: pre-wrap; font-size: calc(12.5px * var(--ui-scale)); line-height: 1.5; }
 .tpl-empty .muted { margin-top: 6px; }
 .modal .tpl-src { min-height: 220px; }
 .ne-tpl { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; max-height: 92px; overflow-y: auto; }

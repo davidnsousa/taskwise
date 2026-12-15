@@ -48,6 +48,8 @@ const contactText = n => (n.contacts || []).map(ctItem).filter(Boolean).map(it =
 //   {subject}    the subject (the task's title)
 //   {mailto}     a whole mailto: address with them in the right field,
 //                encoded to sit inside another link
+//   {body}       the text, when an email template has one. A link without it
+//                (or {mailto}) gets the text added at its end, as body=
 const OUTLOOK = "https://outlook.cloud.microsoft/mail/deeplink/compose";
 const GMAIL = "https://mail.google.com/mail/?view=cm&fs=1";
 const EMAIL_APPS = [
@@ -69,19 +71,29 @@ const EMAIL_APPS = [
 const emailApp = () => EMAIL_APPS.find(a => a.id && a.id === settings.emailApp) || null;
 const emailLink = (app, kind) => settings.emailLinks?.[app.id]?.[kind] || app.links[kind];
 // as: "to", "cc" or "bcc"
-function composeUrl(emails, as = "to", subject = "") {
+function composeUrl(emails, as = "to", subject = "", body = "") {
   const app = emailApp(); if (!app) return null;
   // keep @ and , readable; everything else encoded
   const enc = s => encodeURIComponent(s).replace(/%40/g, "@").replace(/%2C/g, ",");
   const addresses = emails.map(enc).join(",");
-  const mailto = as === "to" ? `mailto:${addresses}?subject=${enc(subject)}` : `mailto:?${as}=${addresses}&subject=${enc(subject)}`;
-  return emailLink(app, as).replace(/\{(addresses|subject|mailto)\}/g, (m, k) =>
-    k === "addresses" ? addresses : k === "subject" ? enc(subject) : encodeURIComponent(mailto));
+  const text = encodeURIComponent(body.replace(/\r?\n/g, "\r\n"));
+  const mailto = (as === "to" ? `mailto:${addresses}?subject=${enc(subject)}` : `mailto:?${as}=${addresses}&subject=${enc(subject)}`)
+    + (text && `&body=${text}`);
+  let link = emailLink(app, as);
+  if (text && !/\{(body|mailto)\}/.test(link)) link += `${link.includes("?") ? "&" : "?"}body={body}`;
+  return link.replace(/\{(addresses|subject|mailto|body)\}/g, (m, k) =>
+    k === "addresses" ? addresses : k === "subject" ? enc(subject) : k === "body" ? text : encodeURIComponent(mailto));
 }
-// as: "to", "cc" or "bcc"
-function emailTo(emails, as = "to", subject = "") {
-  if (!emails.length) { toast("No email address there yet."); return; }
-  const url = composeUrl(emails, as, subject);
+// mail apps refuse very long links: past this the text is copied instead
+const MAX_COMPOSE_URL = 6000;
+// as: "to", "cc" or "bcc". With a template (its subject and body) it can also
+// open with nobody in it yet
+function emailTo(emails, as = "to", subject = "", template = null) {
+  if (!emails.length && !template) { toast("No email address there yet."); return; }
+  const body = template?.body || "";
+  let url = composeUrl(emails, as, subject, body);
+  const tooLong = !!body && url?.length > MAX_COMPOSE_URL;
+  if (tooLong) url = composeUrl(emails, as, subject);
   if (!url) {
     const t = toast(`Choose how to send email in Settings first. <button>Settings</button>`, 8000);
     $("button", t).onclick = () => { t.classList.remove("show"); openSettings(); };
@@ -89,6 +101,7 @@ function emailTo(emails, as = "to", subject = "") {
   }
   if (/^mailto:/i.test(url)) location.href = url;
   else window.open(url, "_blank", "noopener,noreferrer");
+  if (tooLong) { copyText(body).then(() => toast("The text is too long to fill in by itself, so it was copied: paste it into the email.", 8000)); return; }
   // a web app may leave CC or BCC empty: have the addresses ready to paste
   if (as !== "to" && !/^mailto:/i.test(url))
     copyText(emails.join(", ")).then(() => toast(`Also copied ${emails.length === 1 ? "the address" : `the ${emails.length} addresses`} — paste ${emails.length === 1 ? "it" : "them"} into ${as.toUpperCase()} if the field is empty.`, 8000));

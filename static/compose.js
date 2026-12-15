@@ -236,7 +236,7 @@ function templateMailMenu(ids, anchor, n, ov) {
     const t = ws.mailTemplates.find(x => x.id === d.t); if (!t) return;
     const open = ov?.isConnected;
     if (open) ov._close?.();
-    composeMail(t, { to: ids, after: open && n ? () => openNote(note(n.id)) : null });
+    composeMail(t, { to: ids, after: open && n ? () => openHolder(holder(n.id)) : null });
   });
 }
 

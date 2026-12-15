@@ -127,7 +127,7 @@ function contactChipList(n) {
     const it = ctItem(id); if (!it) return "";
     const emails = ctEmails(it);
     const title = it.kind === "list" ? `list: ${emails.length} address${emails.length === 1 ? "" : "es"}` : it.x.email || "no email";
-    return `<span class="ct-wrap ${it.kind}" draggable="true" data-ct="${id}" data-ct-note="${n.id}" title="${esc(title)} · drag onto another task to add it there too"${it.kind === "list" ? ` style="--people:${listColor(it.x)}"` : ""}>${it.kind === "list" ? ICON.users : ICON.user}`
+    return `<span class="ct-wrap ${it.kind}" draggable="true" data-ct="${id}" data-ct-note="${n.id}" title="${esc(title)} · drag onto another ${kindOf(n)} to add it there too"${it.kind === "list" ? ` style="--people:${listColor(it.x)}"` : ""}>${it.kind === "list" ? ICON.users : ICON.user}`
       + `<span class="ct-n">${esc(ctLabel(it))}</span></span>`;
   }).filter(Boolean);
 }
@@ -176,7 +176,7 @@ function contactMenu(id, anchor, n, { details = false } = {}) {
     ${emails.length && ws.mailTemplates.length ? `<button data-m="template">${ICON.copy} New email from template…</button>` : ""}
     ${details && it.kind === "contact" ? "" : `<button data-m="copy">${ICON.copy} Copy address${emails.length === 1 ? "" : "es"}</button>`}
     <hr><button data-m="edit">${ICON.edit} Edit…</button>
-    ${n ? `<button data-m="remove" class="danger">${ICON.x} Remove from task</button>`
+    ${n ? `<button data-m="remove" class="danger">${ICON.x} Remove from ${kindOf(n)}</button>`
         : `<button data-m="delete" class="danger">${ICON.x} Delete ${it.kind}</button>`}`, d => {
     if (d.copy != null) { copyText(d.copy).then(() => toast(`${d.copyWhat || "Text"} copied.`)); return; }
     switch (d.m) {
@@ -191,7 +191,7 @@ function contactMenu(id, anchor, n, { details = false } = {}) {
         const snapshot = JSON.stringify(ws);
         n.contacts = (n.contacts || []).filter(x => x !== id); n.updated = nowSec();
         save(); render(); ov?._refresh?.();
-        offerUndo(`Removed “${esc(ctLabel(it))}” from “${esc(n.title || "task")}”.`, snapshot);
+        offerUndo(`Removed “${esc(ctLabel(it))}” from “${esc(n.title || kindOf(n))}”.`, snapshot);
         break;
       }
       case "delete": deleteContact(id); break;
@@ -205,7 +205,7 @@ function deleteContact(id) {
     ws.contacts = ws.contacts.filter(c => c !== it.x);
     for (const l of ws.contactLists) l.members = (l.members || []).filter(m => m !== id);
   } else ws.contactLists = ws.contactLists.filter(l => l !== it.x);
-  for (const n of ws.notes) if (n.contacts?.includes(id)) n.contacts = n.contacts.filter(x => x !== id);
+  for (const n of holders()) if (n.contacts?.includes(id)) n.contacts = n.contacts.filter(x => x !== id);
   save(); render();
   offerUndo(`Deleted ${it.kind} “${esc(ctLabel(it))}”.`, snapshot);
 }
@@ -214,7 +214,7 @@ function deleteContact(id) {
 // on any of them. Caught before the card and task panel handlers.
 function contactMenuFrom(el, at, opts) {
   const host = el.closest("[data-ct]"); if (!host) return false;
-  const n = host.dataset.ctNote ? note(host.dataset.ctNote) : null;
+  const n = host.dataset.ctNote ? holder(host.dataset.ctNote) : null;
   contactMenu(host.dataset.ct, at || host.querySelector(".ct-more") || host, n, opts);
   return true;
 }
@@ -594,20 +594,21 @@ document.getElementById("ctClear").addEventListener("click", () => { ctFilter.q 
 function renderContacts(main) {
   const words = ctFilter.q.toLowerCase().split(/\s+/).filter(Boolean);
   const hit = s => words.every(w => s.toLowerCase().includes(w));
-  // markers for the tasks a contact or list is on: a contact's own tasks,
+  // markers for the tasks and notes a contact or list is on: a contact's own,
   // then those it reaches through a list (lighter); click one to open it
   const marks = (id, kind) => {
-    const own = tasksWithContact(id).filter(n => !asleep(boardOf(n)));
+    const on = id => [...tasksWithContact(id).filter(n => !asleep(boardOf(n))), ...infosWithContact(id)];
+    const own = on(id);
     const via = kind === "contact" ? ws.contactLists.filter(l => (l.members || []).includes(id))
-      .flatMap(l => tasksWithContact(l.id).filter(n => !asleep(boardOf(n)) && !own.includes(n)).map(n => ({ n, l }))) : [];
+      .flatMap(l => on(l.id).filter(n => !own.includes(n)).map(n => ({ n, l }))) : [];
     const seen = new Set(), items = [...own.map(n => ({ n })), ...via].filter(x => !seen.has(x.n.id) && seen.add(x.n.id));
     if (!items.length) return "";
     const MAX = 3, more = items.length - MAX;
     return `<span class="ct-marks">${items.slice(0, MAX).map(({ n, l }) => {
       const b = boardOf(n);
       return `<button class="ct-mark ${l ? "via" : ""} ${isDone(n) ? "done" : ""}" data-goto-task="${n.id}"
-        title="${esc(`${b?.name || ""} › ${n.title || "(untitled)"}${l ? ` · through the list ${l.name}` : ""}${isDone(n) ? " · done" : ""}`)}">`
-        + `<span class="dot" style="background:${b?.color || "var(--faint)"}"></span><span class="mt">${esc(n.title || "(untitled)")}</span></button>`;
+        title="${esc(`${isInfo(n) ? `Note${b ? ` · ${b.name}` : ""}` : b?.name || ""} › ${n.title || "(untitled)"}${l ? ` · through the list ${l.name}` : ""}${isDone(n) ? " · done" : ""}`)}">`
+        + `${isInfo(n) ? ICON.note : `<span class="dot" style="background:${b?.color || "var(--faint)"}"></span>`}<span class="mt">${esc(n.title || "(untitled)")}</span></button>`;
     }).join("")}${more > 0 ? `<span class="ct-mark-more" title="${esc(items.slice(MAX).map(x => x.n.title || "(untitled)").join(", "))}">+${more}</span>` : ""}</span>`;
   };
   // det: a contact's note and fields, folded under a Details button
@@ -664,7 +665,7 @@ document.addEventListener("click", e => {
   if (d) { const id = d.dataset.ctDet; ctOpen.has(id) ? ctOpen.delete(id) : ctOpen.add(id); renderMain(); return; }
   if (e.target.closest?.("#main .ct-details")) return;
   const t = e.target.closest?.("#main [data-goto-task]");
-  if (t) { const n = note(t.dataset.gotoTask); if (n) openNote(n); return; }
+  if (t) { openHolder(holder(t.dataset.gotoTask)); return; }
   const r = e.target.closest?.("#main .ct-row[data-ct]");
   if (r) { const it = ctItem(r.dataset.ct); if (it) (it.kind === "list" ? editContactList : editContact)(it.x.id); }
 });

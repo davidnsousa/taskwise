@@ -78,10 +78,20 @@ an hour. To update, run `git pull` and then `./install.sh` again.
 - Each board has a folded Archive: done tasks go there, and any task can be archived
 
 **Views**
-- Board, List, Table, Agenda, Focus, Tags, Sections, Graph, Activity, Links, Contacts and Templates, on the keys 1 to 9, 0, C and T. Each button shows its key, like Board (1); Settings can hide them
+- Board, List, Table, Agenda, Focus, Tags, Sections, Graph, Activity, Links, Notes, Contacts and Templates, on the keys 1 to 9, 0, N, C and T. Each button shows its key, like Board (1); Settings can hide them
 - Drag a card onto another lane to change it: in Agenda its due, in Tags its tag, in Sections its section, in Focus onto Today (due today) or the tag block (adds the tag)
 - Each Agenda lane shows the days it covers under its name: Today “Fri 4 Dec”, Next week “Mon 7 – Sun 13 Dec”, Later “from Fri 1 Jan”
 - Activity: a year of squares, one per day, shaded by tasks and subtasks done; click a day to see what they were
+
+**Notes**
+- Things to keep that aren't something to do, in the Notes view: a title and Markdown text, with tags, links, files and contacts, and no done, due or deadline. They stay out of the task views and counts
+- A note can be on a board or on none. New links and files on a note without a board go in the Links of the board you pick. Deleting a board keeps its notes, on no board, and a hibernating board hides them
+- Pinned notes come first, then the last edited. Search them, or filter by board and tag
+- Checkboxes in a note are only ticked: they stay in the text and don't count as subtasks
+- Attach notes to a task with **+ note** in its panel (or Add note… in its menu), where you can also write a new one. They show on the task's card: click one to open it, or drag it onto another task to add it there too
+- Turn into a note, in a task's menu, moves it to Notes with its text, ticked subtasks, tags, links, contacts and board. Its due, deadline, repeat and dependencies are not kept, and you can undo it
+- Make a task, in a note, starts a task with the note's text, tags, links and contacts. The note stays, attached to the new task
+- Contacts and the Links view show the notes a contact or link is on, next to the tasks
 
 **Links**
 - Web links and local files on each board, in nested folders. Add, rename and delete them from a board's Links fold-out or from the Links view: the + on a board or folder adds a link, local files or a folder there, a folder's ⋯ renames or deletes it (double-click its name to rename it too), and a link's ⋯ edits or deletes it

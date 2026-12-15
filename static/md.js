@@ -135,10 +135,11 @@ const MD = (() => {
   }
   // put a kept one back, unticked: as the last child of its parent item,
   // else at the end of the first list under its heading, else at the end
-  function restoreTick(src, t) {
+  // (ticked: as it was, still ticked)
+  function restoreTick(src, t, ticked = false) {
     const lines = String(src || "").split("\n");
     const md = t.md.split("\n");
-    md[0] = md[0].replace(/^(\s*[-*+]\s+)\[[xX]\]/, "$1[ ]");
+    if (!ticked) md[0] = md[0].replace(/^(\s*[-*+]\s+)\[[xX]\]/, "$1[ ]");
     const put = (at, ind) => { lines.splice(at, 0, ...md.map(x => " ".repeat(ind) + x)); return lines.join("\n"); };
     let code = false, inHead = !t.head;
     const isList = l => /^\s*[-*+]\s/.test(l);
@@ -181,12 +182,15 @@ const MD = (() => {
       if (/^\s*```/.test(l)) code = !code;
       return code ? l : l.replace(/^(\s*(?:>\s?)*\s*[-*+]\s+)\[[xX]\]/, "$1[ ]");
     }).join("\n");
-    let out = untick(String(src || ""));
-    const left = kept.map(t => ({ ...t, md: untick(t.md) }));
+    return putBack(untick(String(src || "")), kept.map(t => ({ ...t, md: untick(t.md) })));
+  }
+  // the text with the kept ones back in it, still ticked
+  const withTicks = (src, kept) => putBack(String(src || ""), [...kept], true);
+  function putBack(out, left, ticked = false) {
     while (left.length) {
       const items = new Set(out.split("\n").filter(l => /^\s*[-*+]\s/.test(l)).map(itemText));
       const i = left.findIndex(t => !t.parent || items.has(t.parent));
-      out = restoreTick(out, left.splice(Math.max(i, 0), 1)[0]);
+      out = restoreTick(out, left.splice(Math.max(i, 0), 1)[0], ticked);
     }
     return out;
   }
@@ -211,5 +215,5 @@ const MD = (() => {
     .replace(/(\*\*|__|~~|`)/g, "")
     .trim();
 
-  return { render, toggleTask, taskCount, plain, inline, extractTicks, restoreTick, reopen };
+  return { render, toggleTask, taskCount, plain, inline, extractTicks, restoreTick, reopen, withTicks };
 })();

@@ -43,6 +43,8 @@ const ICON = {
   sun: svg('<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>', 14),
   file: svg('<path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6"/>', 14),
   folder: svg('<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>', 14),
+  note: svg('<path d="M5 3h14a2 2 0 0 1 2 2v9l-7 7H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/><path d="M14 21v-7h7"/>', 13),
+  pin: svg('<path d="M12 16v5"/><path d="M9 3h6l-.8 6.5L17 13v3H7v-3l2.8-3.5z"/>', 14),
   dep: svg('<circle cx="6" cy="6" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="M8.5 6H13a3 3 0 0 1 3 3v6.5"/><path d="m13 13 3 3 3-3"/>', 12),
   archive: svg('<rect x="3" y="4" width="18" height="5" rx="1.5"/><path d="M5 9v9a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V9M10 13h4"/>', 14),
   fold: svg('<path d="M4 12h6m0 0-3-3m3 3-3 3M20 12h-6m0 0 3-3m-3 3 3 3"/>', 14),
@@ -70,7 +72,7 @@ async function loadBoard() {
   ws = data.board;
   rev = data.rev;
   undoPast = []; undoFuture = []; undoBase = null;   // the history was of another version
-  ws.groups ||= []; ws.boards ||= []; ws.notes ||= []; ws.tags ||= []; ws.contacts ||= []; ws.contactLists ||= []; ws.templates ||= []; ws.mailTemplates ||= [];
+  ws.groups ||= []; ws.boards ||= []; ws.notes ||= []; ws.tags ||= []; ws.contacts ||= []; ws.contactLists ||= []; ws.templates ||= []; ws.mailTemplates ||= []; ws.infoNotes ||= [];
   // notes done before taskwise kept doneAt: their last edit is the best guess
   // (usually the moment they were marked done); 1 = "long ago" when unknown
   // (an earlier version wrote 1 for all of them, so 1 is redone too)
@@ -89,6 +91,7 @@ async function loadBoard() {
     if (!group(b.groupId)) { b.groupId = (ws.groups[0] || newGroup("General")).id; changed = true; }
   }
   for (const n of ws.notes) if (n.sectionId && !section(boardOf(n), n.sectionId)) { n.sectionId = null; changed = true; }
+  for (const x of ws.infoNotes) if (x.boardId && !boardById(x.boardId)) { x.boardId = null; changed = true; }
   // hiding boards and groups was dropped (collapse and hibernate cover it):
   // anything hidden comes back
   for (const x of [...ws.groups, ...ws.boards]) if ("hidden" in x) { delete x.hidden; changed = true; }
@@ -292,7 +295,7 @@ function mergeDuplicateBookmarks() {
     });
   }
   if (!remap.size) return 0;
-  for (const n of [...ws.notes, ...ws.templates]) if (n.links?.length) n.links = [...new Set(n.links.map(id => remap.get(id) || id))];
+  for (const n of [...holders(), ...ws.templates]) if (n.links?.length) n.links = [...new Set(n.links.map(id => remap.get(id) || id))];
   return remap.size;
 }
 
@@ -428,9 +431,8 @@ function matches(n, { archive = false } = {}) {
   }
   if (ui.q) {
     const words = ui.q.toLowerCase().split(/\s+/).filter(Boolean);
-    const linkText = (n.links || []).map(id => { const x = bookmark(id); return x ? x.b.title + " " + x.b.url : ""; }).join(" ");
     const sec = section(b, n.sectionId)?.name || "";
-    const hay = `${n.title} ${n.body} ${(n.doneTicks || []).map(t => t.md).join(" ")} ${n.waitingFor || ""} ${tags.join(" ")} ${b?.name || ""} ${group(b?.groupId)?.name || ""} ${sec} ${linkText} ${contactText(n)}`.toLowerCase();
+    const hay = `${n.title} ${n.body} ${(n.doneTicks || []).map(t => t.md).join(" ")} ${n.waitingFor || ""} ${tags.join(" ")} ${b?.name || ""} ${group(b?.groupId)?.name || ""} ${sec} ${linkText(n)} ${contactText(n)} ${infosOf(n).map(x => x.title).join(" ")}`.toLowerCase();
     if (!words.every(w => hay.includes(w))) return false;
   }
   return true;
@@ -717,9 +719,11 @@ function renderMain() {
   const main = $("#main");
   main.classList.toggle("table-mode", ui.view === "table");
   main.dataset.view = ui.view;
-  // the Contacts view has its own bar in place of the task filters, Templates needs none
-  $("#filters").hidden = ui.view === "contacts" || ui.view === "templates";
+  // the Contacts view has its own bar in place of the task filters, and
+  // so has Notes; Templates needs none
+  $("#filters").hidden = ["notes", "contacts", "templates"].includes(ui.view);
   $("#ctFilters").hidden = ui.view !== "contacts";
+  $("#inFilters").hidden = ui.view !== "notes";
   if (ui.view === "table") renderTable(main);
   else if (typeof VIEWS !== "undefined" && VIEWS[ui.view]) VIEWS[ui.view].render(main);
   else renderBoard(main);
@@ -833,18 +837,17 @@ const linkChipList = n => (n.links || []).map(id => {
   const x = bookmark(id); if (!x) return "";
   // a click opens its details with every option under them, like a contact chip
   const where = isLocal(x.b.url) ? pathOf(x.b.url) : x.b.url;
-  return `<span class="lnk-wrap ${isLocal(x.b.url) ? "file" : "web"}" draggable="true" data-chip-lnk="${id}" data-lnk="${id}" data-lnk-note="${n.id}" title="${esc(where)} · drag onto another task to add it there too"><span class="lnk">${fav(x.b.url, ICON.link)}<span>${esc(x.b.title)}</span></span></span>`;
+  return `<span class="lnk-wrap ${isLocal(x.b.url) ? "file" : "web"}" draggable="true" data-chip-lnk="${id}" data-lnk="${id}" data-lnk-note="${n.id}" title="${esc(where)} · drag onto another ${kindOf(n)} to add it there too"><span class="lnk">${fav(x.b.url, ICON.link)}<span>${esc(x.b.title)}</span></span></span>`;
 }).filter(Boolean);
 const linkChips = n => linkChipList(n).join("");
 
-// what's attached to a task (web links, then files, then contacts and
-// lists) gets its own row under the tags, all of it shown
+// what's attached to a task or note (web links, then files, then contacts
+// and lists, then a task's notes) gets its own row under the tags, all of it shown
 function attachRow(n) {
   const links = linkChipList(n);
   // links and files on one row, contacts on their own row under it
   const lk = [...links.filter(h => h.includes("lnk-wrap web")), ...links.filter(h => h.includes("lnk-wrap file"))];
-  const ct = contactChipList(n);
-  const rows = [lk.length ? `<div class="att-row">${lk.join("")}</div>` : "", ct.length ? `<div class="att-row">${ct.join("")}</div>` : ""].join("");
+  const rows = [lk, contactChipList(n), infoChipList(n)].map(r => (r.length ? `<div class="att-row">${r.join("")}</div>` : "")).join("");
   return rows ? `<div class="att">${rows}</div>` : "";
 }
 
@@ -884,7 +887,7 @@ function linkMenu(x, anchor, n, { details = false } = {}) {
     ${local ? `<button data-m="reveal">${ICON.folder} Open containing folder</button>` : ""}
     ${x.board ? `<button data-m="edit">${ICON.edit} Edit…</button>` : ""}
     ${details ? "" : `<button data-m="copy">${ICON.copy} Copy ${local ? "path" : "address"}</button>`}
-    ${n ? `<hr><button data-m="remove" class="danger">${ICON.x} Remove from task</button>` : x.board ? `<hr><button data-m="delete" class="danger">${ICON.x} Delete link</button>` : ""}`, d => {
+    ${n ? `<hr><button data-m="remove" class="danger">${ICON.x} Remove from ${kindOf(n)}</button>` : x.board ? `<hr><button data-m="delete" class="danger">${ICON.x} Delete link</button>` : ""}`, d => {
     if (d.copy != null) { copyText(d.copy).then(() => toast(`${d.copyWhat || "Text"} copied.`)); return; }
     switch (d.m) {
       case "open":
@@ -899,13 +902,13 @@ function linkMenu(x, anchor, n, { details = false } = {}) {
         n.links = (n.links || []).filter(id => id !== x.b.id); n.updated = nowSec();
         save(); render();
         ov?._refresh?.();
-        offerUndo(`Removed “${esc(x.b.title)}” from “${esc(n.title || "task")}”. It's still in ${esc(x.board.name)}'s Links.`, snapshot);
+        offerUndo(`Removed “${esc(x.b.title)}” from “${esc(n.title || kindOf(n))}”. It's still in ${esc(x.board.name)}'s Links.`, snapshot);
         break;
       }
       case "delete": {
         const snapshot = JSON.stringify(ws);
         x.board.bookmarks = x.board.bookmarks.filter(y => y !== x.b);
-        ws.notes.forEach(m => { m.links = (m.links || []).filter(l => l !== x.b.id); });
+        holders().forEach(m => { m.links = (m.links || []).filter(l => l !== x.b.id); });
         if (ui.bookmark === x.b.id) ui.bookmark = null;
         save(); render();
         offerUndo(`Deleted link “${esc(x.b.title)}”.`, snapshot);
@@ -932,7 +935,7 @@ function linkMenuFrom(el, at) {
   const host = chip || el.closest("[data-lnk], [data-bm]");
   const id = host?.dataset.lnk || host?.dataset.bm;
   const x = id && bookmark(id); if (!x) return false;
-  const n = host.dataset.lnkNote ? note(host.dataset.lnkNote) : null;
+  const n = host.dataset.lnkNote ? holder(host.dataset.lnkNote) : null;
   linkMenu(x, at || host.querySelector(".lnk-more") || host, n, { details: !!chip });
   return true;
 }
@@ -1294,10 +1297,10 @@ function toggleDone(n) {
 let drag = null;   // { kind: "note"|"bm", id, from }
 $("#main").addEventListener("dragstart", e => {
   // a link, contact or list on a task: dragged onto another task, it's added there too
-  const chip = e.target.closest?.(".lnk-wrap[data-chip-lnk], .ct-wrap[data-ct]");
+  const chip = e.target.closest?.(".lnk-wrap[data-chip-lnk], .ct-wrap[data-ct], .nt-wrap[data-nt]");
   if (chip) {
-    const from = chip.closest("[data-note]")?.dataset.note;
-    drag = chip.dataset.chipLnk ? { kind: "chip-lnk", id: chip.dataset.chipLnk, from } : { kind: "chip-ct", id: chip.dataset.ct, from };
+    const at = chip.closest("[data-note], [data-info]")?.dataset, from = at?.note || at?.info;
+    drag = chip.dataset.nt ? { kind: "chip-nt", id: chip.dataset.nt, from } : chip.dataset.chipLnk ? { kind: "chip-lnk", id: chip.dataset.chipLnk, from } : { kind: "chip-ct", id: chip.dataset.ct, from };
     e.stopPropagation();
     e.dataTransfer.effectAllowed = "copyLink";
     e.dataTransfer.setData("text/plain", drag.id);
@@ -1324,18 +1327,24 @@ function clearDropMarks() {
   $$(".bm-drop-into").forEach(x => x.classList.remove("bm-drop-into"));
   $$(".link-drop").forEach(x => x.classList.remove("link-drop"));
 }
-// a link dragged from Links, or a link, contact or list dragged off a task,
-// onto a task (card, List row or Table row, in any view) is added to it
-const ATTACH_DRAGS = ["bm", "chip-lnk", "chip-ct"];
+// a link dragged from Links, or a link, contact, list or note dragged off a
+// task, onto a task (card, List row or Table row, in any view) is added to it.
+// In the Notes view, the same from one note to another
+const ATTACH_DRAGS = ["bm", "chip-lnk", "chip-ct", "chip-nt"];
 const taskDropEl = e => {
   if (!ATTACH_DRAGS.includes(drag?.kind)) return null;
-  const el = e.target.closest?.("#main .card[data-note], #main .crow[data-note], #main tr.row[data-note]");
-  return el && el.dataset.note !== drag.from ? el : null;
+  const el = e.target.closest?.("#main .card[data-note], #main .crow[data-note], #main tr.row[data-note], #main .in-card");
+  return el && (el.dataset.note || el.dataset.info) !== drag.from ? el : null;
 };
 const linkDropCard = taskDropEl;
-// add what's being dragged to task n; the toast says what happened
+// add what's being dragged to task (or note) n; the toast says what happened
 function attachDragged(n) {
-  if (drag.kind === "chip-ct") {
+  if (drag.kind === "chip-nt") {
+    const x = info(drag.id); if (!x) return;
+    if ((n.notes || []).includes(x.id)) { toast(`“${esc(n.title || "This task")}” already has “${esc(infoTitle(x))}”.`); return; }
+    attachInfo(n, x.id);
+    toast(`Added “${esc(infoTitle(x))}” to “${esc(n.title || "task")}”.`);
+  } else if (drag.kind === "chip-ct") {
     const it = ctItem(drag.id); if (!it) return;
     n.contacts ||= [];
     if (n.contacts.includes(drag.id)) { toast(`“${esc(n.title || "This task")}” already has “${esc(ctLabel(it))}”.`); return; }
@@ -1404,7 +1413,7 @@ $("#main").addEventListener("dragover", e => {
   if (!drag) return;
   const lc = linkDropCard(e);
   if (lc) { e.preventDefault(); e.dataTransfer.dropEffect = drag.kind === "bm" ? "link" : "copy"; clearDropMarks(); lc.classList.add("link-drop"); return; }
-  if (drag.kind === "chip-lnk" || drag.kind === "chip-ct") return;
+  if (drag.kind.startsWith("chip-")) return;
   const col = dropCol(e);
   if (!col) return;
   if (drag.kind === "sec" && drag.id === "" && col.dataset.board !== drag.from) { clearDropMarks(); return; }   // General stays on its board
@@ -1438,13 +1447,13 @@ $("#main").addEventListener("drop", e => {
   const lc = linkDropCard(e);
   if (lc) {
     e.preventDefault();
-    const n = note(lc.dataset.note);
+    const n = holder(lc.dataset.note || lc.dataset.info);
     clearDropMarks();
     if (n) attachDragged(n);
     drag = null;
     return;
   }
-  if (drag.kind === "chip-lnk" || drag.kind === "chip-ct") { drag = null; clearDropMarks(); return; }
+  if (drag.kind.startsWith("chip-")) { drag = null; clearDropMarks(); return; }
   const col = dropCol(e);
   if (!col) return;
   e.preventDefault();
@@ -1799,12 +1808,16 @@ function dropBoardData(b) {
   const bmIds = new Set((b.bookmarks || []).map(x => x.id));
   ws.boards = ws.boards.filter(x => x !== b);
   ws.notes = ws.notes.filter(n => n.boardId !== b.id);
-  ws.notes.forEach(n => { n.links = (n.links || []).filter(id => !bmIds.has(id)); });
+  // its notes stay, on no board
+  for (const x of ws.infoNotes) if (x.boardId === b.id) x.boardId = null;
+  holders().forEach(n => { n.links = (n.links || []).filter(id => !bmIds.has(id)); });
   if (ui.board === b.id) ui.board = "";
 }
+// what happens to the notes on boards about to be deleted
+const infosStay = bs => { const c = ws.infoNotes.filter(x => bs.some(b => b.id === x.boardId)).length; return c ? ` ${c} note(s) stay in Notes, on no board.` : ""; };
 function deleteBoard(b) {
   const count = ws.notes.filter(n => n.boardId === b.id).length;
-  confirmBox(`Delete the board “${esc(b.name)}”?`, `This removes the board, its ${(b.bookmarks || []).length} link(s) and its ${count} task(s). You can undo right after.`, "Delete", () => {
+  confirmBox(`Delete the board “${esc(b.name)}”?`, `This removes the board, its ${(b.bookmarks || []).length} link(s) and its ${count} task(s).${infosStay([b])} You can undo right after.`, "Delete", () => {
     const snapshot = JSON.stringify(ws);
     dropBoardData(b);
     save(); render();
@@ -1814,7 +1827,7 @@ function deleteBoard(b) {
 function deleteGroup(g) {
   const bs = boardsIn(g);
   const count = ws.notes.filter(n => bs.some(b => b.id === n.boardId)).length;
-  confirmBox(`Delete the group “${esc(g.name)}”?`, bs.length ? `This removes its ${bs.length} board(s) and their ${count} task(s). To keep a board, move it to another group first (board menu → Move to group). You can undo right after.` : "The group is empty.", "Delete", () => {
+  confirmBox(`Delete the group “${esc(g.name)}”?`, bs.length ? `This removes its ${bs.length} board(s) and their ${count} task(s). To keep a board, move it to another group first (board menu → Move to group).${infosStay(bs)} You can undo right after.` : "The group is empty.", "Delete", () => {
     const snapshot = JSON.stringify(ws);
     bs.forEach(dropBoardData);
     ws.groups = ws.groups.filter(x => x !== g);
@@ -1844,9 +1857,9 @@ function closeModal() { $(".overlay")?.remove(); }
 document.addEventListener("keydown", e => {
   const o = $(".overlay");
   if (e.key === "Escape" && o) { e.preventDefault(); o._close?.(); return; }
-  if (e.key === "/" && !o && ui.view !== "templates" && !e.target.matches("input, textarea, select")) { e.preventDefault(); $(ui.view === "contacts" ? "#ctSearch" : "#search").focus(); }
-  // 1-9, 0, C and T pick a view (each button's data-key)
-  if (/^[0-9ct]$/i.test(e.key) && !o && !e.ctrlKey && !e.metaKey && !e.altKey && !e.target.matches("input, textarea, select, [contenteditable]")) {
+  if (e.key === "/" && !o && ui.view !== "templates" && !e.target.matches("input, textarea, select")) { e.preventDefault(); $({ contacts: "#ctSearch", notes: "#inSearch" }[ui.view] || "#search").focus(); }
+  // 1-9, 0, N, C and T pick a view (each button's data-key)
+  if (/^[0-9nct]$/i.test(e.key) && !o && !e.ctrlKey && !e.metaKey && !e.altKey && !e.target.matches("input, textarea, select, [contenteditable]")) {
     const b = $(`#viewSeg button[data-key="${e.key.toLowerCase()}"]`);
     if (b) { ui.view = b.dataset.view; saveSettings(); render(); }
   }
@@ -1959,7 +1972,7 @@ function deleteBmFolder(b, f) {
       const gone = new Set((b.bookmarks || []).filter(x => inside.has(x.folderId)).map(x => x.id));
       b.bookmarks = (b.bookmarks || []).filter(x => !gone.has(x.id));
       b.bmFolders = bmFolders(b).filter(g => !inside.has(g.id));
-      ws.notes.forEach(n => { n.links = (n.links || []).filter(id => !gone.has(id)); });
+      holders().forEach(n => { n.links = (n.links || []).filter(id => !gone.has(id)); });
       if (gone.has(ui.bookmark)) ui.bookmark = null;
     }
     save(); render();
@@ -2033,14 +2046,14 @@ function editBookmark(b, id, folderId = null) {
     walk(null, 0);
     return `<option value="">— top level</option>` + rows.join("");
   };
-  const linked = x ? notesLinkedTo(x.id) : [];
+  const linked = x ? [...notesLinkedTo(x.id), ...infosLinkedTo(x.id)] : [];
   const o = modal(`<h3>${x ? "Edit link" : `New link in ${esc(b.name)}`}</h3>
     <label class="f">Link<input type="text" id="bmUrl" placeholder="https://…  or a path: /home/…, ~/…" value="${esc(x?.url ? (isLocal(x.url) ? pathOf(x.url) : x.url) : "")}"></label>
     <div class="row pick-row"><span class="hint">or a local</span>
       <button data-x="pick-file">${ICON.file} File${x ? "" : "s"}…</button><button data-x="pick-folder">${ICON.folder} Folder…</button></div>
     <label class="f">Name (optional)<input type="text" id="bmTitle" placeholder="defaults to the site name" value="${esc(x?.title || "")}"></label>
     ${bmFolders(b).length ? `<label class="f">Folder<select id="bmFolder">${folderOpts()}</select></label>` : ""}
-    ${x ? `<div class="muted">${linked.length ? `Linked from: ${linked.map(n => esc(n.title)).join(", ")}` : "No tasks link to this yet — link it from a task."}</div>` : ""}
+    ${x ? `<div class="muted">${linked.length ? `Linked from: ${linked.map(n => esc(n.title)).join(", ")}` : "No tasks or notes link to this yet — link it from one."}</div>` : ""}
     <div class="foot">${x ? `<button class="danger" data-x="del">Delete</button>` : ""}<div class="spacer"></div>
       <button data-x="cancel">Cancel</button><button class="primary" data-x="ok">${x ? "Save" : "Add"}</button></div>`, "small");
   const urlIn = $("#bmUrl", o), titleIn = $("#bmTitle", o);
@@ -2090,7 +2103,7 @@ function editBookmark(b, id, folderId = null) {
       closeModal();
       const snapshot = JSON.stringify(ws);
       b.bookmarks = b.bookmarks.filter(y => y !== x);
-      ws.notes.forEach(n => { n.links = (n.links || []).filter(l => l !== x.id); });
+      holders().forEach(n => { n.links = (n.links || []).filter(l => l !== x.id); });
       if (ui.bookmark === x.id) ui.bookmark = null;
       save(); render();
       offerUndo(`Deleted link “${esc(x.title)}”.`, snapshot);
@@ -2148,6 +2161,10 @@ document.addEventListener("click", e => {
   const box = e.target.closest("input.md-task");
   if (!box || box.closest(".overlay")) return;
   e.preventDefault(); e.stopPropagation();
+  // in a note it's only ticked: it stays in the text and counts nowhere. Not
+  // an edit either, or the card would jump to the top of the Notes view
+  const x = info(box.closest("[data-info]")?.dataset.info);
+  if (x) { x.body = MD.toggleTask(x.body, +box.dataset.line); save(); renderMain(); return; }
   const n = note(box.closest("[data-note]")?.dataset.note); if (!n) return;
   if (box.dataset.untick != null) untickKept(n, +box.dataset.untick);
   else tickBox(n, +box.dataset.line);
@@ -2343,12 +2360,16 @@ function openNote(n, { panel = null, fresh = false } = {}) {
     <div class="ne-panel" data-panel="contacts" hidden>
       ${contactPanelHtml()}
     </div>
+    <div class="ne-panel" data-panel="notes" hidden>
+      ${infoPanelHtml()}
+    </div>
     <div class="ne-panel" data-panel="deps" hidden>
       <input type="search" id="nDepFilter" placeholder="find the task this one waits on…">
       <div class="link-pick dep-pick" id="nDepPick"></div>
     </div>
     <div class="section-f" id="nLinkSec"><span class="lbl">Links</span><div class="nv-links" id="nLinkChips"></div></div>
     <div class="section-f" id="nCtSec"><span class="lbl ct-lbl">Contacts<button class="ghost ct-mail" id="nCtMail" title="Email everyone on this task">${ICON.mail} Email all…</button></span><div class="nv-links" id="nCtChips"></div></div>
+    <div class="section-f" id="nNtSec"><span class="lbl">Notes</span><div class="nv-links" id="nNtChips"></div></div>
     <div class="section-f" id="nDepSec"><span class="lbl">Depends on</span><div class="nv-links" id="nDepChips"></div></div>
     <div class="section-f" id="nBlockSec"><span class="lbl">Needed by</span><div class="nv-links" id="nBlockChips"></div></div>
     <div class="foot">
@@ -2400,6 +2421,7 @@ function openNote(n, { panel = null, fresh = false } = {}) {
       + (rep ? "" : `<button class="ne-add" data-open="repeat">${ICON.plusSm} repeat</button>`)
       + `<button class="ne-add" data-open="links">${ICON.plusSm} link</button>`
       + `<button class="ne-add" data-open="contacts">${ICON.plusSm} contact</button>`
+      + `<button class="ne-add" data-open="notes">${ICON.plusSm} note</button>`
       + `<button class="ne-add" data-open="deps">${ICON.plusSm} depends on</button>`;
     $$("[data-open]", $("#nMeta", o)).forEach(b => b.classList.toggle("on", b.dataset.open === open));
   };
@@ -2641,6 +2663,9 @@ function openNote(n, { panel = null, fresh = false } = {}) {
   // contacts and lists
   refreshContacts = contactPanel(n, o, touch);
 
+  // notes attached to it
+  infoPanel(n, o, touch, fresh);
+
   // dependencies
   const depChip = (d, removable) => {
     const db = boardOf(d);
@@ -2693,7 +2718,7 @@ function openNote(n, { panel = null, fresh = false } = {}) {
 
   // a new task still counts as empty with only the tags or due it was made with
   const preset = fresh ? JSON.stringify([n.tags || [], n.due || null, n.deadline || null]) : null;
-  const isEmpty = () => !n.title.trim() && !(n.body || "").trim() && !(n.links || []).length && !(n.deps || []).length
+  const isEmpty = () => !n.title.trim() && !(n.body || "").trim() && !(n.links || []).length && !(n.deps || []).length && !infosOf(n).length
     && !n.repeat && JSON.stringify([n.tags || [], n.due || null, n.deadline || null]) === (preset ?? "[[],null,null]");
   o._close = () => {
     closeModal();
@@ -2747,9 +2772,11 @@ function noteMenu(n, x, y) {
     <button data-m="deps">${ICON.dep} Depends on…</button>
     <button data-m="links">${ICON.link} Add link or file…</button>
     <button data-m="contacts">${ICON.users} Add contact or list…</button>
+    <button data-m="notes">${ICON.note} Add note…</button>
     ${taskEmails(n).length ? `<button data-m="email">${ICON.mail} Email contacts…</button>` : ""}
     <button data-m="archive">${ICON.archive} ${inArchive(n) ? "Restore from archive" : "Archive"}</button>
     <button data-m="template" title="Start new tasks with this one's text, subtasks, tags, links and contacts">${ICON.copy} Save as template</button>
+    <button data-m="toinfo" title="Move it to the Notes view: its text, tags, links and contacts, without due, deadline or done">${ICON.note} Turn into a note</button>
     <hr><div class="menu-label">Due ${due}</div>
     <div class="menu-chips">${DUE_CHIPS.map(c => `<button data-due="${c}">${c}</button>`).join("")}<button data-cal-open="">${ICON.calendar} pick a day…</button>${n.due ? `<button data-due="">clear</button>` : ""}</div>
     <div class="menu-label">Deadline ${n.deadline?.target ? dlChip(n) : ""}</div>
@@ -2796,6 +2823,8 @@ function noteMenu(n, x, y) {
       case "deps": openNote(n, { panel: "deps" }); break;
       // the task's Links panel: pick a board link, paste a new one or add files
       case "links": openNote(n, { panel: "links" }); break;
+      case "notes": openNote(n, { panel: "notes" }); break;
+      case "toinfo": taskToInfo(n); break;
       case "archive": {
         const snapshot = JSON.stringify(ws), was = inArchive(n);
         setArchived(n, !was); save(); render();
@@ -2894,7 +2923,7 @@ function renderTable(main) {
         <td class="tags">${tagPills(n)}</td>
         <td>${dueBadge(n) || `<span class="hint">—</span>`}</td>
         <td>${dlBadge(n) || `<span class="hint">—</span>`}</td>
-        <td class="links">${linkChips(n)}${contactChips(n)}</td>
+        <td class="links">${linkChips(n)}${contactChips(n)}${infoChipList(n).join("")}</td>
         <td class="dim">${ago(n.updated)}</td>
         <td class="dim">${ago(n.created)}</td></tr>`;
     }).join("")}</tbody></table>
@@ -2997,9 +3026,9 @@ async function openSettings() {
 
   const renderTagList = () => {
     $("#sTags", o).innerHTML = ws.tags.map((t, i) => {
-      const uses = ws.notes.filter(n => (n.tags || []).includes(t.name)).length;
+      const uses = holders().filter(n => (n.tags || []).includes(t.name)).length;
       return `<div class="tm" data-i="${i}"><input type="color" value="${t.color}"><input type="text" value="${esc(t.name)}">
-        <span class="hint" style="width:60px">${uses} task${uses === 1 ? "" : "s"}</span><button class="ghost icon" data-del="${i}" title="delete tag">${ICON.x}</button></div>`;
+        <span class="hint" style="width:60px">${uses} use${uses === 1 ? "" : "s"}</span><button class="ghost icon" data-del="${i}" title="delete tag">${ICON.x}</button></div>`;
     }).join("");
   };
   renderTagList();
@@ -3013,7 +3042,7 @@ async function openSettings() {
     const name = e.target.value.trim().toLowerCase().replace(/\s+/g, "-");
     if (!name || name === t.name) { e.target.value = t.name; return; }
     if (ws.tags.some(x => x.name === name)) ws.tags = ws.tags.filter(x => x !== t);   // renaming onto an existing tag merges them
-    [...ws.notes, ...ws.templates].forEach(n => { if ((n.tags || []).includes(t.name)) n.tags = [...new Set(n.tags.map(x => (x === t.name ? name : x)))]; });
+    [...holders(), ...ws.templates].forEach(n => { if ((n.tags || []).includes(t.name)) n.tags = [...new Set(n.tags.map(x => (x === t.name ? name : x)))]; });
     if (ui.tags[t.name]) { ui.tags[name] = ui.tags[t.name]; delete ui.tags[t.name]; }
     t.name = name;
     save(); renderTagList();
@@ -3022,7 +3051,7 @@ async function openSettings() {
     const i = e.target.closest("[data-del]")?.dataset.del; if (i === undefined) return;
     const t = ws.tags[i];
     ws.tags.splice(i, 1);
-    [...ws.notes, ...ws.templates].forEach(n => { n.tags = (n.tags || []).filter(x => x !== t.name); });
+    [...holders(), ...ws.templates].forEach(n => { n.tags = (n.tags || []).filter(x => x !== t.name); });
     delete ui.tags[t.name];
     save(); renderTagList();
   });

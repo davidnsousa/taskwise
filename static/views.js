@@ -49,13 +49,13 @@ function vCard(n, opts = {}) {
 function rowHtml(n, { showBoard = false, extra = "" } = {}) {
   const b = boardOf(n), s = section(b, n.sectionId), first = MD.plain((n.body || "").trim().split("\n")[0]);
   const nl = (n.links || []).filter(id => bookmark(id)).length;
-  const nc = (n.contacts || []).filter(id => ctItem(id)).length;
+  const nc = (n.contacts || []).filter(id => ctItem(id)).length, ni = infosOf(n).length;
   return `<div class="crow ${isDone(n) ? "is-done" : ""}" data-note="${n.id}">
     <button class="check" data-vact="done" title="${isDone(n) ? "not done" : "mark done"}">${ICON.check}</button>
     <span class="t"><span class="tt">${esc(n.title || "(untitled)")}</span>${first ? `<span class="sub">${esc(first)}</span>` : ""}</span>
     ${showBoard ? `<span class="where-chip"><span class="dot" style="background:${b?.color || "var(--faint)"}"></span>${esc(b?.name || "?")}</span>` : ""}
     ${s ? `<span class="sec-chip">${esc(s.name)}</span>` : ""}
-    <span class="rmeta">${extra}${depBadge(n)}${taskBadge(n)}${tagPills(n)}${dlBadge(n)}${dueBadge(n)}${nl ? `<span class="nlinks" title="${nl} link${nl === 1 ? "" : "s"}">${ICON.link}${nl}</span>` : ""}${nc ? `<span class="nlinks" title="${nc} contact${nc === 1 ? "" : "s"} or list${nc === 1 ? "" : "s"}">${ICON.user}${nc}</span>` : ""}</span>${noteMoreBtn}
+    <span class="rmeta">${extra}${depBadge(n)}${taskBadge(n)}${tagPills(n)}${dlBadge(n)}${dueBadge(n)}${nl ? `<span class="nlinks" title="${nl} link${nl === 1 ? "" : "s"}">${ICON.link}${nl}</span>` : ""}${nc ? `<span class="nlinks" title="${nc} contact${nc === 1 ? "" : "s"} or list${nc === 1 ? "" : "s"}">${ICON.user}${nc}</span>` : ""}${ni ? `<span class="nlinks" title="${ni} note${ni === 1 ? "" : "s"}">${ICON.note}${ni}</span>` : ""}</span>${noteMoreBtn}
   </div>`;
 }
 
@@ -341,9 +341,11 @@ function renderBookmarks(main) {
     const linked = notesLinkedTo(x.id).filter(n => !asleep(boardOf(n)));
     const hits = linked.filter(matches).sort(byPlace);
     const selfHit = q.length && q.every(w => `${x.title} ${x.url}`.toLowerCase().includes(w));
-    if (onlyLinked && !linked.length) return "";
+    // the notes linked to it; the task filters other than search leave them out
+    const infos = infosLinkedTo(x.id), infoHits = noteFilters ? [] : infoSorted(infos.filter(y => selfHit || q.every(w => infoText(y).includes(w))));
+    if (onlyLinked && !linked.length && !infos.length) return "";
     if (noteFilters && !hits.length) return "";
-    if (q.length && !selfHit && !hits.length) return "";
+    if (q.length && !selfHit && !hits.length && !infoHits.length) return "";
     // when the bookmark itself matched the search, show all its notes
     const list = q.length && selfHit && !noteFilters ? linked.filter(n => !asleep(boardOf(n))).sort(byPlace) : hits;
     total++;
@@ -353,10 +355,10 @@ function renderBookmarks(main) {
         <a href="${esc(x.url)}" draggable="false" target="_blank" rel="noopener noreferrer" title="${esc(x.url)}">${fav(x.url)}<span class="bt">${esc(x.title)}</span></a>
         <span class="host">${esc(hostOf(x.url))}</span>
         <span class="spacer"></span>
-        ${linked.length ? `<span class="lc" title="${linked.length} task(s) linked">${linked.length}</span>` : ""}
+        ${linked.length + infos.length ? `<span class="lc" title="${linked.length} task(s) and ${infos.length} note(s) linked">${linked.length + infos.length}</span>` : ""}
         <button class="ghost icon lnk-more" data-lnk="${x.id}" title="Link menu" draggable="false">${ICON.more}</button>
       </div>
-      ${showNotes && list.length ? `<div class="bmv-notes">${sortNotes(list).map(n => rowHtml(n, { showBoard: n.boardId !== b.id })).join("")}</div>` : ""}
+      ${showNotes && list.length + infoHits.length ? `<div class="bmv-notes">${sortNotes(list).map(n => rowHtml(n, { showBoard: n.boardId !== b.id })).join("")}${infoHits.map(infoRow).join("")}</div>` : ""}
     </div>`;
   };
   const tree = (b, parentId, depth) => {
@@ -389,7 +391,7 @@ function renderBookmarks(main) {
   const any = ws.boards.some(b => !asleep(b) && (b.bookmarks || []).length);
   keepScroll(main, () => {
     main.innerHTML = `<div class="vwrap bmv">${vbar(`<span class="spacer"></span>
-        ${optCheck("bmNotes", true, "Show tasks")}${optCheck("bmOnlyLinked", false, "Only links with tasks")}`)}
+        ${optCheck("bmNotes", true, "Show tasks and notes")}${optCheck("bmOnlyLinked", false, "Only links with tasks or notes")}`)}
       ${blocks || (any ? `<div class="lane-empty">No links match.</div>` : noBoardsMsg())}
     </div>`;
   });
@@ -686,6 +688,7 @@ const VIEWS = {
   sections: { render: renderSections, drop: dropSections },
   bookmarks: { render: renderBookmarks },
   list: { render: renderList },
+  notes: { render: renderInfos },
   contacts: { render: renderContacts },
   templates: { render: renderTemplates },
 };

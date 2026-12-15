@@ -5,7 +5,8 @@
 // saving another with the same title replaces it.
 // ws.mailTemplates = [{ id, title, subject, body, contacts }]: emails to start
 // from. The title is only their name here; contacts are who they go to, if
-// always the same people.
+// always the same people. {placeholders} in the subject and text are filled in
+// when it's used (compose.js).
 const tplByTitle = title => ws.templates.find(t => t.title.toLowerCase() === title.trim().toLowerCase());
 function saveTemplate(n) {
   const title = (n.title || "").trim();
@@ -41,25 +42,23 @@ function renderTemplates(main) {
   const card = t => {
     const links = t.links.map(bookmark).filter(Boolean).map(x => att(ICON.link, x.b.title || hostOf(x.b.url)));
     const people = peopleOf(t);
-    return `<div class="tpl-card" data-tpl="${t.id}" title="Click to edit">
+    return `<div class="tpl-card" data-tpl="${t.id}" tabindex="0" title="Click to edit">
       <div class="title">${esc(t.title)}</div>
       ${t.body.trim() ? `<div class="body md">${MD.render(t.body)}</div>` : ""}
       ${t.tags.length || links.length || people.length ? `<div class="meta">${tagPills(t)}${links.join("")}${people.join("")}</div>` : ""}
-      <div class="tpl-acts"><button class="primary" data-tact="use">${ICON.plusSm} New task</button>
-        <button data-tact="edit">${ICON.edit} Edit</button><span class="spacer"></span>
+      <div class="tpl-acts"><button class="primary" data-tact="use">${ICON.plusSm} New task</button><span class="spacer"></span>
         <button class="ghost icon" data-tact="delete" title="Delete template">${ICON.x}</button></div>
     </div>`;
   };
   const mailCard = t => {
     const people = peopleOf(t);
-    return `<div class="tpl-card" data-mtpl="${t.id}" title="Click to edit">
+    return `<div class="tpl-card" data-mtpl="${t.id}" tabindex="0" title="Click to edit">
       <div class="title">${esc(t.title)}</div>
-      ${t.subject ? `<div class="tpl-subject"><span class="muted">Subject</span> ${esc(t.subject)}</div>` : ""}
-      ${t.body.trim() ? `<div class="body tpl-mail">${esc(t.body)}</div>` : ""}
+      ${t.subject ? `<div class="tpl-subject"><span class="muted">Subject</span> ${phMarks(t.subject)}</div>` : ""}
+      ${t.body.trim() ? `<div class="body tpl-mail">${phMarks(t.body)}</div>` : ""}
       ${people.length ? `<div class="meta">${people.join("")}</div>` : ""}
-      <div class="tpl-acts"><button class="primary" data-tact="mail-use">${ICON.mail} New email</button>
-        <button data-tact="mail-edit">${ICON.edit} Edit</button><span class="spacer"></span>
-        ${t.body.trim() ? `<button class="ghost icon" data-tact="mail-copy" title="Copy the text">${ICON.copy}</button>` : ""}
+      <div class="tpl-acts"><button class="primary" data-tact="mail-use">${ICON.mail} New email</button><span class="spacer"></span>
+        ${t.body.trim() ? `<button class="ghost icon" data-tact="mail-copy" title="Copy the text as it is here">${ICON.copy}</button>` : ""}
         <button class="ghost icon" data-tact="mail-delete" title="Delete template">${ICON.x}</button></div>
     </div>`;
   };
@@ -82,7 +81,7 @@ $("#main").addEventListener("click", e => {
   const btn = e.target.closest("[data-tact]");
   switch (btn?.dataset.tact || (t && "edit") || (m && "mail-edit")) {
     case "mail-new": editMailTemplate(null); break;
-    case "mail-use": mailFromTemplate(m, btn); break;
+    case "mail-use": emailApp() ? composeMail(m) : askEmailApp(); break;
     case "mail-edit": editMailTemplate(m); break;
     case "mail-copy": copyText(m.body).then(() => toast("Text copied.")); break;
     case "mail-delete": {
@@ -103,6 +102,11 @@ $("#main").addEventListener("click", e => {
       break;
     }
   }
+});
+
+// a card is its own edit button, from the keyboard too
+$("#main").addEventListener("keydown", e => {
+  if (e.key === "Enter" && e.target.matches(".tpl-card")) { e.preventDefault(); e.target.click(); }
 });
 
 // a new task from a template; asks which board when there are several
@@ -187,19 +191,6 @@ function editTemplate(t) {
   };
 }
 
-// a new email from a template, in the app picked in Settings; asks between To,
-// CC and BCC when the template says who it goes to
-function mailFromTemplate(t, anchor) {
-  const emails = taskEmails(t);
-  if (!emails.length) { emailTo([], "to", t.subject, t); return; }
-  popMenu(anchor, `<div class="menu-label">${emails.length} address${emails.length === 1 ? "" : "es"}</div>
-    <button data-m="to">${ICON.mail} New email</button>
-    <button data-m="cc">${ICON.mail} New email, as CC</button>
-    <button data-m="bcc">${ICON.mail} New email, as BCC</button>
-    <button data-m="none">${ICON.mail} New email, to nobody yet</button>`,
-    d => (d.m === "none" ? emailTo([], "to", t.subject, t) : emailTo(emails, d.m, t.subject, t)));
-}
-
 // add (t = null) or edit an email template
 function editMailTemplate(t) {
   // contacts added here are new to the address book too: cancelling puts all back
@@ -207,15 +198,17 @@ function editMailTemplate(t) {
   const x = t ? JSON.parse(JSON.stringify(t)) : { id: uid(), title: "", subject: "", body: "", contacts: [] };
   const o = modal(`<h3>${t ? "Edit email template" : "New email template"}</h3>
     <label class="f">Template name<input type="text" id="mName" placeholder="what to call it here"></label>
-    <label class="f">Subject<input type="text" id="mSubject" spellcheck="true"></label>
-    <label class="f">Text<textarea class="tpl-src" id="mBody" spellcheck="true"></textarea></label>
+    <label class="f">Subject${phHtml("mSubject", { line: true })}</label>
+    <label class="f">Text${phHtml("mBody", { hint: "Hello {first name}, …" })}</label>
+    <div class="muted">In the subject and text, <code>{name}</code>, <code>{first name}</code>, <code>{email}</code> or a contact's field, like <code>{company}</code>, is filled in from the contact it goes to. Anything else in braces, like <code>{invoice number}</code>, is for you to fill in when you use the template.</div>
     <div class="section-f"><span class="lbl">Goes to <span class="hint">(optional)</span></span><div class="tpl-atts ne-meta"><span id="mAtt" class="tpl-chips"></span>
       <button class="ne-add" id="mPeople">${ICON.plusSm} contact</button></div></div>
     <div class="ne-panel" id="mPanel" hidden>${contactPanelHtml()}</div>
     <div id="mErr" class="due-preview bad"></div>
     <div class="foot"><div class="spacer"></div><button id="mCancel">Cancel</button><button class="primary" id="mOk">${t ? "Save" : "Add template"}</button></div>`, "wide");
   const name = $("#mName", o), panel = $("#mPanel", o);
-  name.value = x.title; $("#mSubject", o).value = x.subject; $("#mBody", o).value = x.body;
+  name.value = x.title;
+  phField($("#mSubject", o)).set(x.subject); phField($("#mBody", o)).set(x.body);
   (t ? $("#mBody", o) : name).focus();
   const paintAtts = () => {
     $("#mAtt", o).innerHTML = x.contacts.map(id => {

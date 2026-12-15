@@ -70,41 +70,55 @@ const EMAIL_APPS = [
 ];
 const emailApp = () => EMAIL_APPS.find(a => a.id && a.id === settings.emailApp) || null;
 const emailLink = (app, kind) => settings.emailLinks?.[app.id]?.[kind] || app.links[kind];
-// as: "to", "cc" or "bcc"
-function composeUrl(emails, as = "to", subject = "", body = "") {
+// rcpt: { to, cc, bcc }, each a list of addresses
+function composeUrl(rcpt, subject = "", body = "") {
   const app = emailApp(); if (!app) return null;
   // keep @ and , readable; everything else encoded
   const enc = s => encodeURIComponent(s).replace(/%40/g, "@").replace(/%2C/g, ",");
-  const addresses = emails.map(enc).join(",");
+  const list = k => (rcpt[k] || []).map(enc).join(",");
   const text = encodeURIComponent(body.replace(/\r?\n/g, "\r\n"));
-  const mailto = (as === "to" ? `mailto:${addresses}?subject=${enc(subject)}` : `mailto:?${as}=${addresses}&subject=${enc(subject)}`)
-    + (text && `&body=${text}`);
-  let link = emailLink(app, as);
-  if (text && !/\{(body|mailto)\}/.test(link)) link += `${link.includes("?") ? "&" : "?"}body={body}`;
-  return link.replace(/\{(addresses|subject|mailto|body)\}/g, (m, k) =>
-    k === "addresses" ? addresses : k === "subject" ? enc(subject) : k === "body" ? text : encodeURIComponent(mailto));
+  const copies = ["cc", "bcc"].filter(list);
+  const mailto = `mailto:${list("to")}?${copies.map(k => `${k}=${list(k)}&`).join("")}subject=${enc(subject)}${text && `&body=${text}`}`;
+  // one kind has its own link. Several go in a link that takes a whole
+  // mailto:, if the app has one, else the copies are added to the To link
+  const only = !copies.length ? "to" : copies.length === 1 && !list("to") ? copies[0] : null;
+  const whole = only ? null : ["to", ...copies].map(k => emailLink(app, k)).find(l => l.includes("{mailto}"));
+  let link = whole || emailLink(app, only || "to");
+  const add = s => { link += (link.includes("?") ? "&" : "?") + s; };
+  if (!only && !whole) copies.forEach(k => add(`${k}={${k}}`));
+  if (text && !/\{(body|mailto)\}/.test(link)) add("body={body}");
+  const vals = { addresses: list(only || "to"), cc: list("cc"), bcc: list("bcc"), subject: enc(subject), body: text, mailto: encodeURIComponent(mailto) };
+  return link.replace(/\{(addresses|cc|bcc|subject|mailto|body)\}/g, (m, k) => vals[k]);
+}
+function askEmailApp() {
+  const t = toast(`Choose how to send email in Settings first. <button>Settings</button>`, 8000);
+  $("button", t).onclick = () => { t.classList.remove("show"); openSettings(); };
 }
 // mail apps refuse very long links: past this the text is copied instead
 const MAX_COMPOSE_URL = 6000;
-// as: "to", "cc" or "bcc". With a template (its subject and body) it can also
-// open with nobody in it yet
-function emailTo(emails, as = "to", subject = "", template = null) {
-  if (!emails.length && !template) { toast("No email address there yet."); return; }
-  const body = template?.body || "";
-  let url = composeUrl(emails, as, subject, body);
-  const tooLong = !!body && url?.length > MAX_COMPOSE_URL;
-  if (tooLong) url = composeUrl(emails, as, subject);
-  if (!url) {
-    const t = toast(`Choose how to send email in Settings first. <button>Settings</button>`, 8000);
-    $("button", t).onclick = () => { t.classList.remove("show"); openSettings(); };
-    return;
-  }
+// open a new message in the app picked in Settings; false if there is none
+function openMail(rcpt, subject = "", body = "") {
+  let url = composeUrl(rcpt, subject, body);
+  if (!url) { askEmailApp(); return false; }
+  const tooLong = !!body && url.length > MAX_COMPOSE_URL;
+  if (tooLong) url = composeUrl(rcpt, subject);
   if (/^mailto:/i.test(url)) location.href = url;
   else window.open(url, "_blank", "noopener,noreferrer");
-  if (tooLong) { copyText(body).then(() => toast("The text is too long to fill in by itself, so it was copied: paste it into the email.", 8000)); return; }
-  // a web app may leave CC or BCC empty: have the addresses ready to paste
-  if (as !== "to" && !/^mailto:/i.test(url))
-    copyText(emails.join(", ")).then(() => toast(`Also copied ${emails.length === 1 ? "the address" : `the ${emails.length} addresses`} — paste ${emails.length === 1 ? "it" : "them"} into ${as.toUpperCase()} if the field is empty.`, 8000));
+  if (tooLong) { copyText(body).then(() => toast("The text is too long to fill in by itself, so it was copied: paste it into the email.", 8000)); return true; }
+  // a web app may leave CC or BCC empty: have the addresses ready to paste.
+  // Not with both: BCC addresses could end up pasted in CC
+  const copies = ["cc", "bcc"].filter(k => rcpt[k]?.length);
+  if (copies.length && !/^mailto:/i.test(url)) {
+    if (copies.length === 2) { toast("Check that CC and BCC are filled in: some web apps leave them empty.", 8000); return true; }
+    const emails = rcpt[copies[0]];
+    copyText(emails.join(", ")).then(() => toast(`Also copied ${emails.length === 1 ? "the address" : `the ${emails.length} addresses`} — paste ${emails.length === 1 ? "it" : "them"} into ${copies[0].toUpperCase()} if the field is empty.`, 8000));
+  }
+  return true;
+}
+// as: "to", "cc" or "bcc"
+function emailTo(emails, as = "to", subject = "") {
+  if (!emails.length) { toast("No email address there yet."); return; }
+  openMail({ [as]: emails }, subject);
 }
 
 // ---------- chips on tasks ----------
@@ -159,6 +173,7 @@ function contactMenu(id, anchor, n, { details = false } = {}) {
     <button data-m="to">${ICON.mail} New email</button>
     <button data-m="cc">${ICON.mail} New email, as CC</button>
     <button data-m="bcc">${ICON.mail} New email, as BCC</button>
+    ${emails.length && ws.mailTemplates.length ? `<button data-m="template">${ICON.copy} New email from template…</button>` : ""}
     ${details && it.kind === "contact" ? "" : `<button data-m="copy">${ICON.copy} Copy address${emails.length === 1 ? "" : "es"}</button>`}
     <hr><button data-m="edit">${ICON.edit} Edit…</button>
     ${n ? `<button data-m="remove" class="danger">${ICON.x} Remove from task</button>`
@@ -166,6 +181,7 @@ function contactMenu(id, anchor, n, { details = false } = {}) {
     if (d.copy != null) { copyText(d.copy).then(() => toast(`${d.copyWhat || "Text"} copied.`)); return; }
     switch (d.m) {
       case "to": case "cc": case "bcc": emailTo(emails, d.m, subject); break;
+      case "template": templateMailMenu([id], anchor, n, ov); break;
       case "copy":
         if (!emails.length) { toast("No email address there yet."); break; }
         copyText(emails.join(", ")).then(() => toast(emails.length === 1 ? "Address copied." : `${emails.length} addresses copied.`));
@@ -750,13 +766,16 @@ function contactPanel(n, o, touch, drawChips) {
 }
 // email everyone on a task, as To, CC or BCC
 function taskEmailMenu(n, anchor) {
+  const ov = anchor.closest?.(".overlay");
   const emails = taskEmails(n);
   popMenu(anchor, `<div class="menu-label">${emails.length} address${emails.length === 1 ? "" : "es"}</div>
     <button data-m="to">${ICON.mail} New email to all</button>
     <button data-m="cc">${ICON.mail} New email, all as CC</button>
     <button data-m="bcc">${ICON.mail} New email, all as BCC</button>
+    ${emails.length && ws.mailTemplates.length ? `<button data-m="template">${ICON.copy} New email from template…</button>` : ""}
     <button data-m="copy">${ICON.copy} Copy addresses</button>`, d => {
     if (d.m === "copy") copyText(emails.join(", ")).then(() => toast(`${emails.length} address${emails.length === 1 ? "" : "es"} copied.`));
+    else if (d.m === "template") templateMailMenu(n.contacts, anchor, n, ov);
     else emailTo(emails, d.m, n.title || "");
   });
 }

@@ -1836,7 +1836,7 @@ function modal(html, cls = "") {
   o.className = "overlay";
   o.innerHTML = `<div class="modal ${cls}">${html}</div>`;
   document.body.appendChild(o);
-  o.addEventListener("mousedown", e => { if (e.target === o) o._close?.(); });
+  o.addEventListener("mousedown", e => { if (e.target === o && !o._keep) o._close?.(); });
   o._close = closeModal;
   return o;
 }

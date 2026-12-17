@@ -63,6 +63,7 @@ an hour. To update, run `git pull` and then `./install.sh` again.
 - The task panel shows the Markdown with a rendered preview under it that folds away
 - A bar over the text adds checkboxes, lists, headings, bold, italic, strikethrough, links, code and quotes (Ctrl+B and Ctrl+I work too)
 - Sort the tasks from the filter bar: manual, due date, title, newest, oldest or recently edited (Table sorts by its column headers, so the picker hides there)
+- Up and down arrows show when you point at a task, and move it one place; keep clicking to move it further. Dragging a task up or down in its list does the same in one go. In Agenda and Focus they order the tasks of the same day, whatever board they're on. In Board, List, Tags and Sections they change the manual order, within a board (in Tags) or a section. With another sort picked, only tasks that tie in it can be moved
 - Six themes from dark to light (Midnight, Dim, Dusk, Mist, Paper, Light), picked from the button next to Settings
 - Ctrl+Z undoes any change to your boards (tasks, links, folders, contacts, boards, sections, moves, deletes), up to 100 steps; Ctrl+Shift+Z or Ctrl+Y redoes. Changes less than a second apart, like typing in a task, are one step. In a text field, or while a task or dialog is open, Ctrl+Z is left to that. The history starts afresh when taskwise loads the board, and when it was changed on another machine
 - The `waiting` tag asks what the task waits for, and shows it on the card

@@ -413,6 +413,18 @@ input.rename { flex: 1; min-width: 0; height: 26px; padding: 0 8px; font-weight:
 .card .note-more { position: absolute; top: 8px; right: 34px; }
 .card:hover .note-more, .crow:hover .note-more, tr.row:hover .note-more, .note-more:focus-visible { opacity: 1; }
 .crow .note-more { flex-shrink: 0; }
+/* the up and down arrows: on a card's bottom edge, so they cover no text; inline on rows */
+.move-arrows { display: inline-flex; flex-shrink: 0; opacity: 0; transition: opacity 0.15s; cursor: default; }
+.move-arrows button { width: 24px; height: 20px; padding: 0; border: none; border-radius: 5px; background: none; box-shadow: none; color: var(--muted); }
+.move-arrows button:hover:not(:disabled) { color: var(--text); background: var(--hover); }
+.move-arrows button:disabled { opacity: 0.3; cursor: default; }
+.card .move-arrows { position: absolute; right: 10px; bottom: -11px; z-index: 1; background: var(--card-hover); border: 1px solid var(--border-strong); border-radius: 7px; pointer-events: none; }
+.card:hover, .card:focus-within, .card.moving { z-index: 2; }
+.card:hover .move-arrows, .card .move-arrows:focus-within, .card.moving .move-arrows { opacity: 1; pointer-events: auto; }
+.crow:hover .move-arrows, .crow .move-arrows:focus-within, .crow.moving .move-arrows { opacity: 1; }
+.card.moving { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-bg); }
+.crow.dragging { opacity: 0.35; }
+.crow.moving { background: var(--accent-bg); }
 .notes-table td.rowbtns { white-space: nowrap; }
 .notes-table td.rowbtns .note-more { vertical-align: middle; margin-left: 4px; }
 .is-done .check { background: var(--ok); border-color: var(--ok); color: #fff; }

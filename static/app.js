@@ -20,6 +20,8 @@ const ICON = {
   plus: svg('<path d="M12 5v14M5 12h14"/>'),
   plusSm: svg('<path d="M12 5v14M5 12h14"/>', 14),
   more: svg('<circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/>'),
+  up: svg('<path d="M12 19V5M6 11l6-6 6 6"/>', 13),
+  down: svg('<path d="M12 5v14M6 13l6 6 6-6"/>', 13),
   chevron: svg('<path d="m9 6 6 6-6 6"/>', 14),
   calendar: svg('<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>', 13),
   edit: svg('<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/>', 14),
@@ -727,6 +729,7 @@ function renderMain() {
   if (ui.view === "table") renderTable(main);
   else if (typeof VIEWS !== "undefined" && VIEWS[ui.view]) VIEWS[ui.view].render(main);
   else renderBoard(main);
+  if (typeof addMoveArrows !== "undefined") addMoveArrows();
 }
 
 function dueBadge(n) {

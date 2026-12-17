@@ -24,7 +24,14 @@ const toggleFold = (key, dflt = false) => setVopt("fold:" + key, !isFolded(key, 
 // board order: groups top to bottom, then boards within each group
 const boardRank = b => ws.groups.indexOf(group(b?.groupId)) * 1e4 + ws.boards.indexOf(b);
 const byPlace = (a, b) => boardRank(boardOf(a)) - boardRank(boardOf(b)) || ws.notes.indexOf(a) - ws.notes.indexOf(b);
-const byDue = (a, b) => (a.due?.target || "9999").localeCompare(b.due?.target || "9999") || byPlace(a, b);
+// Tasks of one day can be put in an order of their own with the arrows, whatever
+// board they're on: n.rank.due = { on: that day, i }. It only counts while the
+// task is still due that day; tasks without one come after, by place.
+// n.rank.deadline does the same for the deadline block in Focus.
+const dayOf = (n, kind) => n[kind]?.target || "";
+const rankOf = (n, kind) => { const r = n.rank?.[kind]; return r && r.on === dayOf(n, kind) ? r.i : 1e9; };
+const byDay = kind => (a, b) => (dayOf(a, kind) || "9999").localeCompare(dayOf(b, kind) || "9999") || rankOf(a, kind) - rankOf(b, kind) || byPlace(a, b);
+const byDue = byDay("due"), byDeadline = byDay("deadline");
 
 // "Board › Section", so a card still says where it lives
 function whereHtml(n, { showBoard = true, showSection = true } = {}) {
@@ -177,10 +184,9 @@ function renderFocus(main) {
   const seen = new Set();
   const take = (key, list) => { lanes[key] = list.filter(n => !seen.has(n.id)); lanes[key].forEach(n => seen.add(n.id)); };
   // a deadline missed, today or in the next three days comes first, whatever the due says
-  const byDeadline = (a, b) => a.deadline.target.localeCompare(b.deadline.target) || byPlace(a, b);
   take("deadline", open.filter(n => n.deadline?.target && Due.deadline(n.deadline.target).cls !== "far").sort(byDeadline));
   take("overdue", open.filter(n => Due.lane(n.due?.target) === "overdue").sort(byDue));
-  take("today", open.filter(n => Due.lane(n.due?.target) === "today").sort(byPlace));
+  take("today", open.filter(n => Due.lane(n.due?.target) === "today").sort(byDue));
   take("urgent", tag ? open.filter(n => (n.tags || []).includes(tag)).sort(byDue) : []);
   const today = Due.todayIso();
   // done today always shows (archive: true lets done ones through whatever Show done says)
@@ -731,8 +737,43 @@ $("#main").addEventListener("change", e => {
 
 // dragging cards between lanes (the card drag itself starts in app.js)
 $("#main").addEventListener("dragstart", e => {
-  if (drag?.kind === "note" && VIEWS[ui.view]) drag.fromLane = e.target.closest?.("[data-lane]")?.dataset.lane || "";
+  // List rows aren't cards, so app.js leaves them to here
+  const row = ui.view === "list" && e.target.closest?.(".list-rows > .crow");
+  if (row) {
+    drag = { kind: "note", id: row.dataset.note };
+    row.classList.add("dragging");
+    e.dataTransfer.effectAllowed = "move";
+    e.dataTransfer.setData("text/plain", drag.id);
+  }
+  if (drag?.kind === "note" && VIEWS[ui.view]) {
+    drag.fromLane = e.target.closest?.("[data-lane]")?.dataset.lane || "";
+    drag.el = e.target.closest?.("[data-note]");
+    drag.list = drag.el?.closest(MOVE_LISTS);
+  }
 });
+// Is a dragged task still over the list it came from? Then dropping it only
+// changes its place there (and never its due, tag or section).
+function overOwnList(e) {
+  if (drag?.kind !== "note" || !drag.list?.isConnected) return false;
+  const over = e.target.closest(MOVE_LISTS);
+  if (over) return over === drag.list;
+  const t = laneTarget(e);
+  return t ? (t.sub || t.lane).contains(drag.list) : nearestEl([drag.list], e.clientX, e.clientY) === drag.list;
+}
+// where in its own list it would land: next to which task, kept among the
+// ones it can trade places with; null when it would stay where it is
+function ownListSlot(y) {
+  const els = $$(":scope > [data-note]", drag.list), n = note(drag.id), kind = moveKind(drag.list), from = els.indexOf(drag.el);
+  let lo = from, hi = from;
+  while (canSwap(n, note(els[lo - 1]?.dataset.note), kind)) lo--;
+  while (canSwap(n, note(els[hi + 1]?.dataset.note), kind)) hi++;
+  if (lo === hi) return null;
+  let at = els.findIndex(x => { const r = x.getBoundingClientRect(); return y < r.top + r.height / 2; });
+  if (at < 0) at = els.length;
+  at = Math.max(lo, Math.min(hi + 1, at));   // it goes before els[at]
+  if (at === from || at === from + 1) return null;
+  return at > from ? { el: els[at - 1], after: true } : { el: els[at], after: false };
+}
 // the lane (and in Sections, the board block) a card would land in: the one
 // under the pointer, or the nearest one when the pointer is in a gap
 function laneTarget(e) {
@@ -749,14 +790,38 @@ function laneTarget(e) {
   return { lane, sub };
 }
 $("#main").addEventListener("dragover", e => {
+  if (overOwnList(e)) {
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "move";
+    clearDropMarks();
+    const slot = ownListSlot(e.clientY);
+    if (slot) {
+      const line = document.createElement("div");
+      line.className = "drop-line";
+      slot.el.insertAdjacentElement(slot.after ? "afterend" : "beforebegin", line);
+    }
+    return;
+  }
   const t = laneTarget(e);
-  if (!t) return;
+  if (!t) { if (drag?.list) clearDropMarks(); return; }
   e.preventDefault();
   e.dataTransfer.dropEffect = ui.view === "tags" && e.ctrlKey ? "copy" : "move";
   clearDropMarks();
   if (t.lane.dataset.lane !== drag.fromLane || t.sub) (t.sub || t.lane).classList.add("drag-over-col");
 });
 $("#main").addEventListener("drop", e => {
+  if (overOwnList(e)) {
+    e.preventDefault();
+    clearDropMarks();   // the line takes room: measure without it, as dragover does
+    const slot = ownListSlot(e.clientY), { list, id } = drag;
+    drag = null;
+    if (slot) placeBeside(list, note(id), note(slot.el.dataset.note), slot.after);
+    else {
+      $$(".dragging").forEach(x => x.classList.remove("dragging"));
+      if (SORT_CMP[ui.order] && list.children.length > 1) toast(`Sorted by “${esc(SORTS[ui.order])}”. Pick Manual order to drag tasks freely.`);
+    }
+    return;
+  }
   const t = laneTarget(e);
   if (!t) return;
   e.preventDefault();
@@ -768,6 +833,84 @@ $("#main").addEventListener("drop", e => {
   render();
   if (changed && !matches(n)) toast("Moved — but now hidden by the current filters.");
 });
+
+// ---------- ordering tasks: up and down arrows, and dragging in a list ----------
+// The arrows swap a task with the one above or below it in the list it's shown
+// in; dragging it there (see ownListSlot) moves it any number of places.
+// Agenda and Focus keep an order per day (n.rank, see byDue); the other views
+// use the order of ws.notes, the one dragging on a board sets. Only tasks the
+// view's own sorting leaves tied can swap, so the rest get no arrow.
+
+const MOVE_LISTS = ".notes:not([data-archive]), .lane-body, .sub-body, .focus-list, .list-rows";
+const moveKind = list => ui.view === "agenda" ? "due"
+  : ui.view === "focus" ? (list.closest("[data-lane]")?.dataset.lane === "deadline" ? "deadline" : "due") : "place";
+function canSwap(a, b, kind) {
+  if (!a || !b) return false;
+  const cmp = SORT_CMP[ui.order];
+  if (cmp && (isDone(a) !== isDone(b) || cmp(a, b) !== 0)) return false;
+  if (kind !== "place") return dayOf(a, kind) === dayOf(b, kind);
+  return a.boardId === b.boardId && isDone(a) === isDone(b)
+    && (ui.view === "tags" || (a.sectionId || null) === (b.sectionId || null));
+}
+// run after each render of the main area
+function addMoveArrows() {
+  if (!SORT_VIEWS.includes(ui.view)) return;
+  const byId = new Map(ws.notes.map(n => [n.id, n]));
+  const btn = (dir, on) => `<button class="ghost icon" data-move="${dir}" draggable="false" ${on ? "" : "disabled"} title="Move ${dir < 0 ? "up" : "down"}" aria-label="Move ${dir < 0 ? "up" : "down"}">${dir < 0 ? ICON.up : ICON.down}</button>`;
+  for (const list of $$(MOVE_LISTS, $("#main"))) {
+    const els = $$(":scope > [data-note]", list), notes = els.map(el => byId.get(el.dataset.note)), kind = moveKind(list);
+    els.forEach((el, i) => {
+      const up = canSwap(notes[i], notes[i - 1], kind), down = canSwap(notes[i], notes[i + 1], kind);
+      if ((up || down) && ui.view === "list") el.draggable = true;
+      if (up || down) $(".note-more", el).insertAdjacentHTML("beforebegin", `<span class="move-arrows">${btn(-1, up)}${btn(1, down)}</span>`);
+    });
+  }
+}
+// returns the element of the moved task after the render, or null if it can't move
+function moveNote(el, dir) {
+  const list = el.parentElement, els = $$(":scope > [data-note]", list);
+  const n = note(el.dataset.note), m = note(els[els.indexOf(el) + dir]?.dataset.note);
+  return canSwap(n, m, moveKind(list)) ? placeBeside(list, n, m, dir > 0) : null;
+}
+// puts n right before or after m, both shown in list; returns n's new element
+function placeBeside(list, n, m, after) {
+  const els = $$(":scope > [data-note]", list), kind = moveKind(list);
+  const put = arr => { arr.splice(arr.indexOf(n), 1); arr.splice(arr.indexOf(m) + (after ? 1 : 0), 0, n); };
+  if (kind === "place") put(ws.notes);
+  else {
+    // the whole day gets numbered, tasks the filters hide included
+    const on = dayOf(n, kind), shown = new Set(els.map(x => x.dataset.note));
+    const day = ws.notes.filter(x => dayOf(x, kind) === on && (!isDone(x) || shown.has(x.id))).sort(byDay(kind));
+    put(day);
+    day.forEach((x, i) => { x.rank = { ...x.rank, [kind]: { on, i } }; });
+  }
+  // the same task can be in several lists (Tags): find it again in this one
+  const at = $$(MOVE_LISTS, $("#main")).indexOf(list);
+  save(); render();
+  const now = $$(MOVE_LISTS, $("#main"))[at];
+  return now ? $$(":scope > [data-note]", now).find(x => x.dataset.note === n.id) || null : null;
+}
+// After a move another task is under the pointer. Until the pointer moves,
+// more clicks go on moving the same task instead of that one.
+let moving = null;   // { el, dir, x, y, t }
+function stopMoving() { moving?.el.classList.remove("moving"); moving = null; }
+document.addEventListener("pointermove", e => {
+  if (moving && Math.hypot(e.clientX - moving.x, e.clientY - moving.y) > 5) stopMoving();
+});
+document.addEventListener("click", e => {
+  const b = e.target.closest?.("[data-move]"), mouse = e.detail > 0;
+  const again = mouse && moving?.el.isConnected && Date.now() - moving.t < 3000
+    && Math.hypot(e.clientX - moving.x, e.clientY - moving.y) <= 5;
+  if (!b && !again && !e.target.closest?.(".move-arrows")) { stopMoving(); return; }
+  e.preventDefault(); e.stopPropagation();
+  if (!b && !again) return;   // between the arrows
+  const from = again ? moving : { el: b.closest("[data-note]"), dir: +b.dataset.move, x: e.clientX, y: e.clientY };
+  const el = moveNote(from.el, from.dir);
+  if (!el) { if (again) moving.t = Date.now(); return; }   // already at the end
+  stopMoving();
+  if (mouse) { moving = { ...from, el, t: Date.now() }; el.classList.add("moving"); }
+  else ($(`[data-move="${from.dir}"]:not(:disabled)`, el) || $("[data-move]:not(:disabled)", el))?.focus();
+}, true);
 
 // ---------- organizing bookmarks by dragging (Bookmarks view) ----------
 // A bookmark goes before or after another one (taking its folder) or into a

@@ -67,13 +67,20 @@ async function api(method, url, body) {
   return { status: res.status, data };
 }
 
-async function loadBoard() {
+// undoStep: the AI chat changed the board (chat.js). true keeps the history
+// and makes the version before it one undo step; "same" keeps the history
+// with no new step (a later change in the same chat answer).
+async function loadBoard({ undoStep = false } = {}) {
   const { status, data } = await api("GET", "/api/board");
   if (status === 409) { location.reload(); return; }   // no folder yet -> setup page
   if (status !== 200) { setStatus(data.error || "can't read board", true); return; }
+  const before = undoBase;
   ws = data.board;
   rev = data.rev;
-  undoPast = []; undoFuture = []; undoBase = null;   // the history was of another version
+  if (undoStep && before !== null) {
+    if (undoStep === true) { undoPast.push(before); if (undoPast.length > UNDO_MAX) undoPast.shift(); }
+    undoFuture = []; undoBase = null;
+  } else { undoPast = []; undoFuture = []; undoBase = null; }   // the history was of another version
   ws.groups ||= []; ws.boards ||= []; ws.notes ||= []; ws.tags ||= []; ws.contacts ||= []; ws.contactLists ||= []; ws.templates ||= []; ws.mailTemplates ||= []; ws.infoNotes ||= [];
   // notes done before taskwise kept doneAt: their last edit is the best guess
   // (usually the moment they were marked done); 1 = "long ago" when unknown
@@ -889,6 +896,7 @@ function linkMenu(x, anchor, n, { details = false } = {}) {
     <button data-m="open">${ICON.link} Open</button>
     ${local ? `<button data-m="reveal">${ICON.folder} Open containing folder</button>` : ""}
     ${x.board ? `<button data-m="edit">${ICON.edit} Edit…</button>` : ""}
+    ${aiMenuItem()}
     ${details ? "" : `<button data-m="copy">${ICON.copy} Copy ${local ? "path" : "address"}</button>`}
     ${n ? `<hr><button data-m="remove" class="danger">${ICON.x} Remove from ${kindOf(n)}</button>` : x.board ? `<hr><button data-m="delete" class="danger">${ICON.x} Delete link</button>` : ""}`, d => {
     if (d.copy != null) { copyText(d.copy).then(() => toast(`${d.copyWhat || "Text"} copied.`)); return; }
@@ -898,6 +906,7 @@ function linkMenu(x, anchor, n, { details = false } = {}) {
         else window.open(x.b.url, "_blank", "noopener,noreferrer");
         break;
       case "reveal": openLocal(x.b.url, true); break;
+      case "ai": askAI("link", x.b.id, x.b.title || x.b.url); break;
       case "edit": editBookmark(x.board, x.b.id); break;
       case "copy": copyText(local ? pathOf(x.b.url) : x.b.url).then(() => toast(local ? "Path copied." : "Address copied.")); break;
       case "remove": {
@@ -1741,6 +1750,7 @@ function boardMenu(b, anchor) {
     <button data-m="add-sec">${ICON.plusSm} Add section</button>
     <button data-m="add-bm">${ICON.bookmark} Add link</button>
     <button data-m="only">${ICON.eye} Show only this board</button>
+    ${aiMenuItem("Ask AI about this board…")}
     <hr>${stateItems(b)}
     ${others.length ? `<hr><div class="menu-label">Move to group</div>${others.map(g => `<button data-move="${g.id}"><span class="gdot" style="background:${g.color}"></span>${esc(g.name)}</button>`).join("")}` : ""}
     <hr>${colorRow(b.color)}<hr>
@@ -1751,6 +1761,7 @@ function boardMenu(b, anchor) {
       case "rename": { const h2 = $(`.column[data-board="${b.id}"] .col-head h2`); if (h2) renameInline(h2, b); break; }
       case "add-sec": addSection(b); break;
       case "add-bm": editBookmark(b, null); break;
+      case "ai": askAI("board", b.id, b.name); break;
       case "only": ui.board = b.id; saveSettings(); render(); break;
       case "collapsed": case "hibernated": setState(b, d.m, !b[d.m]); break;
       case "delete": deleteBoard(b); break;
@@ -1784,6 +1795,7 @@ function sectionMenu(b, s, anchor) {
   popMenu(anchor, `
     <button data-m="rename">${ICON.edit} Rename</button>
     <button data-m="add">${ICON.plusSm} Add a task here</button>
+    ${aiMenuItem("Ask AI about this section…")}
     <button data-m="collapse">${s.collapsed ? ICON.unfold : ICON.fold} ${s.collapsed ? "Expand" : "Collapse"}</button>
     ${i > 0 ? `<button data-m="up">Move up</button>` : ""}
     ${i < b.sections.length - 1 ? `<button data-m="down">Move down</button>` : ""}
@@ -1791,6 +1803,7 @@ function sectionMenu(b, s, anchor) {
     switch (d.m) {
       case "rename": { const el = $(`.column[data-board="${b.id}"] .section[data-section="${s.id}"] .sec-name`); if (el) renameInline(el, s); break; }
       case "add": newNote(b, s.id); break;
+      case "ai": askAI("section", s.id, `${s.name} (${b.name})`); break;
       case "collapse": s.collapsed = !s.collapsed; save(); renderMain(); break;
       case "up": case "down": b.sections.splice(i, 1); b.sections.splice(i + (d.m === "up" ? -1 : 1), 0, s); save(); renderMain(); break;
       case "delete": {
@@ -1857,6 +1870,67 @@ function modal(html, cls = "") {
   return o;
 }
 function closeModal() { $(".overlay")?.remove(); }
+
+// A task or note opens to be read: its text rendered, its chips and links,
+// and an Edit button (or E) that brings the editor - the Markdown source,
+// its bar and the "+ tag", "+ due"… buttons. Clicking a chip edits too, with
+// that chip's panel open. New ones open straight in the editor.
+// onEdit: called once the editor shows (to size the text and focus it).
+function readView(o, { reading, onEdit, ai }) {
+  const m = $(".modal", o), close = $(".foot .primary", o);
+  let a = null;
+  if (ai) {   // { kind, id, label }: Ask AI, shown while reading
+    a = document.createElement("button");
+    a.className = "read-ai"; a.innerHTML = `${CHAT_SPARK} Ask AI`; a.title = "Open the AI chat with this attached";
+    a.onclick = () => { o._close(); askAI(ai.kind, ai.id, ai.label()); };
+    close.before(a);
+  }
+  const btn = document.createElement("button");
+  btn.className = "primary"; btn.innerHTML = `${ICON.edit} Edit`; btn.title = "Edit (E)";
+  close.before(btn);
+  const set = on => {
+    m.classList.toggle("reading", on);
+    btn.hidden = !on;
+    if (a) a.hidden = !on;
+    close.classList.toggle("primary", !on);
+    if (!on) onEdit?.();
+  };
+  btn.onclick = () => set(false);
+  // capture: switch to the editor before the chip's own handler opens its panel
+  o.addEventListener("click", e => {
+    if (m.classList.contains("reading") && e.target.closest("[data-open]") && !e.target.closest(".ne-where")) set(false);
+  }, true);
+  o.addEventListener("keydown", e => {
+    if (e.key.toLowerCase() === "e" && !e.ctrlKey && !e.metaKey && !e.altKey && m.classList.contains("reading")
+      && !e.target.matches("input, textarea, select")) { e.preventDefault(); set(false); }
+  });
+  set(reading);
+  if (reading) btn.focus();
+  return set;
+}
+
+// A thing shown to be read in its own panel (a template, a contact, a list),
+// whose editor is a form of its own: body is the panel's content, acts the
+// buttons before Edit ({ label, cls, title, run }). Edit (or E) closes this
+// and opens edit(); Esc or Close closes it.
+function readModal(body, { edit, acts = [], cls = "", ai }) {
+  if (ai) acts = [...acts, { label: `${CHAT_SPARK} Ask AI`, title: "Open the AI chat with this attached", run: () => { o._close(); askAI(ai.kind, ai.id, ai.label); } }];
+  const o = modal(`${body}<div class="foot"><div class="spacer"></div>
+    ${acts.map((a, i) => `<button class="${a.cls || ""}" data-ract="${i}"${a.title ? ` title="${esc(a.title)}"` : ""}>${a.label}</button>`).join("")}
+    <button class="primary" data-ract="edit" title="Edit (E)">${ICON.edit} Edit</button><button data-ract="close">Close</button></div>`, `note-view read-modal ${cls}`);
+  o.addEventListener("click", e => {
+    const b = e.target.closest("[data-ract]"); if (!b) return;
+    const k = b.dataset.ract;
+    if (k === "close") o._close();
+    else if (k === "edit") { o._close(); edit(); }
+    else acts[+k].run(b);
+  });
+  o.addEventListener("keydown", e => {
+    if (e.key.toLowerCase() === "e" && !e.ctrlKey && !e.metaKey && !e.altKey && !e.target.matches("input, textarea, select")) { e.preventDefault(); o._close(); edit(); }
+  });
+  $('[data-ract="edit"]', o).focus();
+  return o;
+}
 document.addEventListener("keydown", e => {
   const o = $(".overlay");
   if (e.key === "Escape" && o) { e.preventDefault(); o._close?.(); return; }
@@ -2457,6 +2531,7 @@ function openNote(n, { panel = null, fresh = false } = {}) {
   src.value = noteSource(n);
   requestAnimationFrame(fit);
   renderView();
+  readView(o, { reading: !fresh && !panel, onEdit: () => { fit(); if (!panel) src.focus(); }, ai: !fresh && { kind: "task", id: n.id, label: () => n.title } });
   if (fresh) { src.focus(); src.setSelectionRange(src.value.length, src.value.length); }
   src.oninput = () => { Object.assign(n, parseSource(src.value)); if (n.repeat) keepRound(n); fit(); renderView(); renderTpl(); touch(); };
   // a new task with no text yet can start from a template
@@ -2770,6 +2845,7 @@ function noteMenu(n, x, y) {
   const due = n.due?.target ? (() => { const s = Due.status(n.due.target); return `<span class="due ${s.cls}">${ICON.clock}${esc(s.label)}</span>`; })() : "";
   popMenu(at, `
     <button data-m="open">${ICON.edit} Open</button>
+    ${aiMenuItem()}
     <button data-m="done">${ICON.check} ${isDone(n) ? "Mark not done" : "Mark done"}</button>
     ${n.repeat && !isDone(n) ? `<button data-m="skip" title="Move on to the next one without marking this done">${ICON.repeat} Skip this round<span class="menu-x">next ${esc(Due.pick(skipTo(n)).text)}</span></button>` : ""}
     <button data-m="deps">${ICON.dep} Depends on…</button>
@@ -2823,6 +2899,7 @@ function noteMenu(n, x, y) {
     if (d.sec) { n.sectionId = d.sec === "-" ? null : d.sec; placeAtEnd(n); touch(); return; }
     switch (d.m) {
       case "open": openNote(n); break;
+      case "ai": askAI("task", n.id, n.title); break;
       case "deps": openNote(n, { panel: "deps" }); break;
       // the task's Links panel: pick a board link, paste a new one or add files
       case "links": openNote(n, { panel: "links" }); break;

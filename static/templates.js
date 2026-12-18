@@ -42,7 +42,7 @@ function renderTemplates(main) {
   const card = t => {
     const links = t.links.map(bookmark).filter(Boolean).map(x => att(ICON.link, x.b.title || hostOf(x.b.url)));
     const people = peopleOf(t);
-    return `<div class="tpl-card" data-tpl="${t.id}" tabindex="0" title="Click to edit">
+    return `<div class="tpl-card" data-tpl="${t.id}" tabindex="0" title="Click to open">
       <div class="title">${esc(t.title)}</div>
       ${t.body.trim() ? `<div class="body md">${MD.render(t.body)}</div>` : ""}
       ${t.tags.length || links.length || people.length ? `<div class="meta">${tagPills(t)}${links.join("")}${people.join("")}</div>` : ""}
@@ -52,7 +52,7 @@ function renderTemplates(main) {
   };
   const mailCard = t => {
     const people = peopleOf(t);
-    return `<div class="tpl-card" data-mtpl="${t.id}" tabindex="0" title="Click to edit">
+    return `<div class="tpl-card" data-mtpl="${t.id}" tabindex="0" title="Click to open">
       <div class="title">${esc(t.title)}</div>
       ${t.subject ? `<div class="tpl-subject"><span class="muted">Subject</span> ${phMarks(t.subject)}</div>` : ""}
       ${t.body.trim() ? `<div class="body tpl-mail">${phMarks(t.body)}</div>` : ""}
@@ -79,32 +79,64 @@ $("#main").addEventListener("click", e => {
   const t = ws.templates.find(x => x.id === e.target.closest("[data-tpl]")?.dataset.tpl);
   const m = ws.mailTemplates.find(x => x.id === e.target.closest("[data-mtpl]")?.dataset.mtpl);
   const btn = e.target.closest("[data-tact]");
-  switch (btn?.dataset.tact || (t && "edit") || (m && "mail-edit")) {
+  switch (btn?.dataset.tact || (t && "show") || (m && "mail-show")) {
+    case "show": showTemplate(t); break;
+    case "mail-show": showMailTemplate(m); break;
     case "mail-new": editMailTemplate(null); break;
     case "mail-use": emailApp() ? composeMail(m) : askEmailApp(); break;
     case "mail-edit": editMailTemplate(m); break;
     case "mail-copy": copyText(m.body).then(() => toast("Text copied.")); break;
-    case "mail-delete": {
-      const snapshot = JSON.stringify(ws);
-      ws.mailTemplates = ws.mailTemplates.filter(x => x !== m);
-      save(); render();
-      offerUndo(`Deleted the template “${esc(m.title)}”.`, snapshot);
-      break;
-    }
+    case "mail-delete": deleteTemplate(m, true); break;
     case "new": editTemplate(null); break;
     case "use": taskFromTemplate(t, btn); break;
     case "edit": editTemplate(t); break;
-    case "delete": {
-      const snapshot = JSON.stringify(ws);
-      ws.templates = ws.templates.filter(x => x !== t);
-      save(); render();
-      offerUndo(`Deleted the template “${esc(t.title)}”.`, snapshot);
-      break;
-    }
+    case "delete": deleteTemplate(t, false); break;
   }
 });
 
-// a card is its own edit button, from the keyboard too
+function deleteTemplate(t, mail) {
+  const snapshot = JSON.stringify(ws);
+  if (mail) ws.mailTemplates = ws.mailTemplates.filter(x => x !== t);
+  else ws.templates = ws.templates.filter(x => x !== t);
+  save(); render();
+  offerUndo(`Deleted the template “${esc(t.title)}”.`, snapshot);
+}
+
+// a template opened to read, with Edit for its editor (readModal in app.js)
+const tplAtt = (icon, text) => `<span class="tpl-att">${icon}${esc(text)}</span>`;
+const tplPeople = t => (t.contacts || []).map(ctItem).filter(Boolean).map(it => tplAtt(it.kind === "list" ? ICON.users : ICON.user, ctLabel(it)));
+function showTemplate(t) {
+  const links = (t.links || []).map(bookmark).filter(Boolean).map(x => tplAtt(ICON.link, x.b.title || hostOf(x.b.url)));
+  const people = tplPeople(t);
+  readModal(`<div class="ne-where">${ICON.copy} Task template</div>
+    <div class="ne-view md"><h1 class="nv-title">${esc(t.title)}</h1>${t.body.trim() ? MD.render(t.body) : `<p class="muted">No text.</p>`}</div>
+    ${t.tags.length || links.length || people.length ? `<div class="nv-meta tpl-meta">${tagPills(t)}${links.join("")}${people.join("")}</div>` : ""}`, {
+    edit: () => editTemplate(t),
+    ai: { kind: "template", id: t.id, label: t.title },
+    acts: [
+      { label: "Delete", cls: "danger", run: () => { closeModal(); deleteTemplate(t, false); } },
+      { label: `${ICON.plusSm} New task`, title: "A new task from this template", run: b => { closeModal(); taskFromTemplate(t, $(`[data-tpl="${t.id}"] [data-tact="use"]`) || b); } },
+    ],
+  });
+}
+function showMailTemplate(t) {
+  const people = tplPeople(t);
+  readModal(`<div class="ne-where">${ICON.mail} Email template</div>
+    <div class="ne-view"><h1 class="nv-title">${esc(t.title)}</h1>
+      ${t.subject ? `<div class="tpl-subject"><span class="muted">Subject</span> ${phMarks(t.subject)}</div>` : ""}
+      ${t.body.trim() ? `<div class="tpl-mail">${phMarks(t.body)}</div>` : `<p class="muted">No text.</p>`}</div>
+    ${people.length ? `<div class="nv-meta tpl-meta"><span class="muted">Goes to</span>${people.join("")}</div>` : ""}`, {
+    edit: () => editMailTemplate(t),
+    ai: { kind: "mail", id: t.id, label: t.title },
+    acts: [
+      { label: "Delete", cls: "danger", run: () => { closeModal(); deleteTemplate(t, true); } },
+      ...(t.body.trim() ? [{ label: `${ICON.copy} Copy text`, title: "Copy the text as it is here", run: () => copyText(t.body).then(() => toast("Text copied.")) }] : []),
+      { label: `${ICON.mail} New email`, run: () => { closeModal(); emailApp() ? composeMail(t) : askEmailApp(); } },
+    ],
+  });
+}
+
+// a card opens to be read, from the keyboard too
 $("#main").addEventListener("keydown", e => {
   if (e.key === "Enter" && e.target.matches(".tpl-card")) { e.preventDefault(); e.target.click(); }
 });

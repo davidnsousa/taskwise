@@ -37,6 +37,7 @@
   <div class="spacer"></div>
   <span id="updateNotice" hidden>update available: git pull and run install.sh</span>
   <span id="status"></span>
+  <button id="chatBtn" class="ghost" title="Chat with Claude: ask about your boards, or have it add tasks, notes and templates (A)"><svg class="ic" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/></svg> AI</button>
   <button id="todayBtn" class="ghost"></button>
   <button id="themeBtn" class="ghost icon" title="Theme"></button>
   <button id="settingsBtn" class="ghost" title="Settings"><svg class="ic" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg> Settings</button>
@@ -99,6 +100,7 @@
 <div class="workspace">
   <aside id="sidebar"></aside>
   <main id="main"></main>
+  <aside id="chat" hidden></aside>
 </div>
 <div id="toast"></div>
 <script src="/static/due.js"></script>
@@ -110,5 +112,6 @@
 <script src="/static/compose.js"></script>
 <script src="/static/templates.js"></script>
 <script src="/static/views.js"></script>
+<script src="/static/chat.js"></script>
 </body>
 </html>

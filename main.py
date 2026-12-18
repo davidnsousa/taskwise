@@ -20,7 +20,9 @@ import threading
 import time
 import urllib.parse
 import urllib.request
-from contextlib import asynccontextmanager
+import fcntl
+import sys
+from contextlib import asynccontextmanager, contextmanager
 from datetime import datetime
 from html.parser import HTMLParser
 from pathlib import Path
@@ -125,6 +127,21 @@ def file_rev(path: Path) -> str:
     except FileNotFoundError:
         return "none"
     return f"{st.st_mtime_ns}-{st.st_size}"
+
+
+@contextmanager
+def board_lock():
+    """Held while board.json is checked and written: by the page's saves and
+    by the AI chat's tools (assistant.py, another process), so neither writes
+    over a version the other has just saved."""
+    p = board_path()
+    p.parent.mkdir(parents=True, exist_ok=True)
+    with open(p.parent / ".board.lock", "a") as f:
+        fcntl.flock(f, fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(f, fcntl.LOCK_UN)
 
 
 def load_board() -> dict:
@@ -261,18 +278,19 @@ async def api_put_board(request: Request):
     board = payload.get("board")
     if not isinstance(board, dict) or not all(isinstance(board.get(k), list) for k in ("groups", "boards", "notes")):
         return JSONResponse({"error": "invalid board"}, status_code=400)
-    current = file_rev(p)
-    if not payload.get("force") and payload.get("rev") != current:
-        return JSONResponse({"error": "changed on disk", "rev": current}, status_code=409)
-    # one rolling backup of the previous version, beside the board
-    if p.exists():
-        try:
-            shutil.copy2(p, p.with_suffix(".json.bak"))
-        except OSError:
-            pass
-    board["saved"] = int(time.time())
-    write_json_atomic(p, board)
-    return {"ok": True, "rev": file_rev(p)}
+    with board_lock():
+        current = file_rev(p)
+        if not payload.get("force") and payload.get("rev") != current:
+            return JSONResponse({"error": "changed on disk", "rev": current}, status_code=409)
+        # one rolling backup of the previous version, beside the board
+        if p.exists():
+            try:
+                shutil.copy2(p, p.with_suffix(".json.bak"))
+            except OSError:
+                pass
+        board["saved"] = int(time.time())
+        write_json_atomic(p, board)
+        return {"ok": True, "rev": file_rev(p)}
 
 
 @app.get("/api/settings")
@@ -663,6 +681,169 @@ async def api_open(request: Request):
     cmd = [opener, str(p)] if opener.endswith("xdg-open") else [opener, "open", str(p)]
     subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
     return {"ok": True}
+
+
+# ---------- AI chat, through Claude Code ----------
+# Each message runs `claude -p` (Claude Code, with your own login) in the
+# background. Its only tools are the board tools of assistant.py, served to it
+# over MCP: no shell, no files, no web. --resume carries the conversation on
+# from one message to the next. Its output (stream-json) is passed to the
+# page as server-sent events: text as it's written, each tool it uses, and
+# "board" after a change, so the page loads the new version.
+
+CHAT_SYSTEM = """You are the assistant inside taskwise, the user's app of project boards. \
+You read and change their boards only through the taskwise tools.
+
+How taskwise works: boards sit in groups and have sections. Tasks (called "tasks" here, \
+even though the data calls them notes) have a title, a Markdown text where `- [ ] ...` lines \
+are subtasks, tags, a due (when to work on it) and a deadline (when it must be done). \
+Notes are text to keep that isn't a task; a note can be attached to tasks. Task templates \
+are ready-made tasks; email templates have a subject and text with {placeholders}.
+
+- Call overview first if you don't know the board names yet.
+- Work out dates yourself from today's date, and pass the user's own words as due_words.
+- taskwise records the day each task was marked done and each subtask ticked: use find_done for what got done in a period.
+- When asked to make several things, make them all, then say briefly what you made and where.
+- If it isn't clear which board or task is meant, ask rather than guess.
+- Tasks, notes and templates can carry links (web addresses, or local files and folders by path) and contacts or contact lists; \
+new links are kept in a board's Links. Contacts, lists and tags have their own tools.
+- You can't delete anything: say it can be done in the app, where it can also be undone.
+- Answer in the language the user's message is written in (not the language of the board's contents), short and plain. Markdown is fine.
+
+Today is {today}."""
+
+_CHAT_SESSION = re.compile(r"^[0-9a-f-]{36}$")
+_ABOUT_KINDS = {"task", "note", "template", "mail", "contact", "list", "link", "board", "section", "tag"}
+
+
+def _about(about) -> str:
+    """What the chat is told about the thing it was opened from ("Ask AI…"
+    in that thing's menu): the thing itself, read from the board now."""
+    if not isinstance(about, dict) or about.get("kind") not in _ABOUT_KINDS or not about.get("id"):
+        return ""
+    # assistant.py imports this module as `main`; when it runs as a script it's __main__
+    sys.modules.setdefault("main", sys.modules[__name__])
+    import assistant
+    try:
+        item = json.dumps(assistant.describe(about["kind"], str(about["id"])), ensure_ascii=False, indent=1)
+    except Exception as e:  # gone, or renamed in the meantime: say so, and let Claude look
+        item = f"(It couldn't be read: {e})"
+    return (f"[I'm asking about this {about['kind']}, opened from its menu in taskwise. "
+            f"\"This\", \"it\" and \"here\" mean it. Here it is as it is now:]\n{item}\n\n")
+
+
+def _claude_bin():
+    found = shutil.which("claude")
+    if found:
+        return found
+    # started by systemd or the app menu, PATH may not have ~/.local/bin
+    for p in (Path.home() / ".local/bin/claude", Path.home() / ".claude/local/claude"):
+        if p.exists():
+            return str(p)
+    return None
+
+
+def _sse(obj) -> str:
+    return f"data: {json.dumps(obj, ensure_ascii=False)}\n\n"
+
+
+@app.get("/api/chat")
+def api_chat_status():
+    return {"available": _claude_bin() is not None}
+
+
+@app.post("/api/chat")
+async def api_chat(request: Request):
+    if not _from_app(request):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+    payload = await request.json()
+    message = (payload.get("message") or "").strip()
+    session = payload.get("session") or ""
+    if not message:
+        return JSONResponse({"error": "empty message"}, status_code=400)
+    claude = _claude_bin()
+    d = data_dir()
+    if claude is None or d is None:
+        return JSONResponse({"error": "Claude Code is not installed (the claude command wasn't found)."}, status_code=501)
+
+    mcp = {"mcpServers": {"taskwise": {
+        "command": sys.executable, "args": [str(Path(__file__).parent / "assistant.py")],
+        "env": {"PYTHONPATH": str(Path(__file__).parent)}}}}
+    today = datetime.now().strftime("%A %Y-%m-%d")
+    cmd = [claude, "-p", "--output-format", "stream-json", "--verbose", "--include-partial-messages",
+           "--mcp-config", json.dumps(mcp), "--strict-mcp-config",
+           "--tools", "", "--allowedTools", "mcp__taskwise",
+           "--system-prompt", CHAT_SYSTEM.replace("{today}", today)]
+    model = read_json(SETTINGS_PATH, {}).get("chatModel")
+    if model:
+        cmd += ["--model", str(model)]
+    if _CHAT_SESSION.match(session):
+        cmd += ["--resume", session]
+
+    proc = await asyncio.create_subprocess_exec(
+        *cmd, cwd=str(d), stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE, limit=16 * 1024 * 1024, start_new_session=True)
+    proc.stdin.write((_about(payload.get("about")) + message).encode())
+    await proc.stdin.drain()
+    proc.stdin.close()
+
+    async def stream():
+        tools = {}   # tool_use id -> name, to tell when a changing tool has finished
+        finished = False
+        try:
+            async for raw in proc.stdout:
+                try:
+                    ev = json.loads(raw)
+                except ValueError:
+                    continue
+                kind = ev.get("type")
+                if kind == "system" and ev.get("subtype") == "init":
+                    yield _sse({"t": "session", "id": ev.get("session_id")})
+                elif kind == "stream_event":
+                    e = ev.get("event") or {}
+                    if e.get("type") == "content_block_delta" and (e.get("delta") or {}).get("type") == "text_delta":
+                        yield _sse({"t": "text", "d": e["delta"].get("text", "")})
+                elif kind == "assistant":
+                    for b in (ev.get("message") or {}).get("content") or []:
+                        if b.get("type") == "tool_use":
+                            name = b.get("name", "").removeprefix("mcp__taskwise__")
+                            tools[b.get("id")] = name
+                            yield _sse({"t": "tool", "name": name, "input": b.get("input") or {}})
+                elif kind == "user":
+                    content = (ev.get("message") or {}).get("content")
+                    for b in content if isinstance(content, list) else []:
+                        if b.get("type") != "tool_result":
+                            continue
+                        name = tools.get(b.get("tool_use_id"), "")
+                        if b.get("is_error"):
+                            text = b.get("content")
+                            if isinstance(text, list):
+                                text = " ".join(x.get("text", "") for x in text if isinstance(x, dict))
+                            yield _sse({"t": "tool_error", "name": name, "text": str(text or "")[:500]})
+                        else:
+                            text = b.get("content")
+                            if isinstance(text, list):
+                                text = "".join(x.get("text", "") for x in text if isinstance(x, dict))
+                            yield _sse({"t": "tool_done", "name": name, "text": str(text or "")[:4000]})
+                            if name not in ("overview", "find_tasks", "find_done", "get_task", "find_notes", "get_note",
+                                            "find_contacts", "find_links", "get_item"):   # assistant.READ_ONLY
+                                yield _sse({"t": "board"})
+                elif kind == "result":
+                    finished = True
+                    yield _sse({"t": "done", "session": ev.get("session_id"), "error": bool(ev.get("is_error")),
+                                "text": ev.get("result") if ev.get("is_error") else None})
+            await proc.wait()
+            if not finished:
+                err = (await proc.stderr.read()).decode(errors="replace").strip()
+                yield _sse({"t": "done", "error": True, "text": err[-800:] or f"Claude Code stopped (exit {proc.returncode})."})
+        finally:
+            if proc.returncode is None:   # the page went away or pressed Stop
+                try:
+                    os.killpg(proc.pid, signal.SIGTERM)
+                except ProcessLookupError:
+                    pass
+
+    return StreamingResponse(stream(), media_type="text/event-stream", headers={"Cache-Control": "no-cache"})
 
 
 # ---------- stop when the last tab closes (only when started from the app menu) ----------

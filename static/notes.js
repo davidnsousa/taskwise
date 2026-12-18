@@ -178,6 +178,7 @@ function infoMenu(x, anchor) {
   const tags = ws.tags.filter(t => infoTag(t.name));
   popMenu(at, `
     <button data-m="open">${ICON.edit} Open</button>
+    ${aiMenuItem()}
     <button data-m="pin">${ICON.pin} ${x.pinned ? "Unpin" : "Pin to the top"}</button>
     <button data-m="task" title="A new task with this note's text, tags, links and contacts. The note stays, attached to it">${ICON.tasks} Make a task from it</button>
     <button data-m="where">${ICON.chevron} Move to board…</button>
@@ -195,6 +196,7 @@ function infoMenu(x, anchor) {
     }
     switch (d.m) {
       case "open": openInfo(x); break;
+      case "ai": askAI("note", x.id, infoTitle(x)); break;
       case "pin": pinInfo(x); render(); break;
       case "task": taskFromInfo(x, at); break;
       case "where": case "links": openInfo(x, { panel: d.m }); break;
@@ -285,6 +287,7 @@ function openInfo(x, { panel = null, fresh = false, back = null } = {}) {
   src.value = noteSource(x);
   requestAnimationFrame(fit);
   renderView();
+  readView(o, { reading: !fresh && !panel, onEdit: () => { fit(); if (!panel) src.focus(); }, ai: !fresh && { kind: "note", id: x.id, label: () => infoTitle(x) } });
   if (fresh) { src.focus(); src.setSelectionRange(src.value.length, src.value.length); }
   src.oninput = () => { Object.assign(x, parseSource(src.value)); fit(); renderView(); touch(); };
   const bar = $("#iBar", o);

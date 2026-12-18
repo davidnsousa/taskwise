@@ -60,7 +60,7 @@ an hour. To update, run `git pull` and then `./install.sh` again.
 - Ticked subtasks leave the text: ticking a box (on a card or in the panel's preview) moves it to the task's done list, saved with the day it was ticked, so the editor only holds what is still open. A box ticked by typing `[x]` moves when the panel closes. A ticked one with open subtasks under it stays until they are done
 - The done list folds under a "✓ 7 done" line on the card and in the task panel. Unticking one puts it back at the end of the list it came from; in the panel one can also be deleted for good. The 2/5 chip, the bar, the done counter and search still count them
 - Each task has a ⋯ button with the same menu as its right-click; on boards a card shows its whole text
-- The task panel shows the Markdown with a rendered preview under it that folds away
+- Opening a task, a note, a template, a contact or a list shows it as it reads, with its chips, links and contacts; Edit (or E, or clicking one of its chips) brings the editor: the Markdown with a rendered preview under it that folds away. A new task or note opens straight in the editor. A template shows its text with Delete, New task (or New email) and Copy text; a contact or list shows its details, every member and the tasks and notes it's on, with Delete, Copy address and New email
 - A bar over the text adds checkboxes, lists, headings, bold, italic, strikethrough, links, code and quotes (Ctrl+B and Ctrl+I work too)
 - Sort the tasks from the filter bar: manual, due date, title, newest, oldest or recently edited (Table sorts by its column headers, so the picker hides there)
 - Up and down arrows show when you point at a task, and move it one place; keep clicking to move it further. Dragging a task up or down in its list does the same in one go. In Agenda and Focus they order the tasks of the same day, whatever board they're on. In Board, List, Tags and Sections they change the manual order, within a board (in Tags) or a section. With another sort picked, only tasks that tie in it can be moved
@@ -111,10 +111,18 @@ an hour. To update, run `git pull` and then `./install.sh` again.
 - Clicking (or right-clicking) a contact or list on a task opens its details with every option under them. A contact shows its email, note, fields and lists, each value with a copy button and web addresses as links; a list shows its members' names. The options: new email to them as To, CC or BCC (the task's title is the subject), new email from one of your email templates, copy the addresses, edit, or remove from the task. The task's own menu can email everyone on it
 - Settings › Email picks how messages open: Outlook (web), Gmail (web) or your default mail app. It starts unset. The chosen app's To, CC and BCC links can be edited there (with `{addresses}`, `{subject}`, `{mailto}` and `{body}`, an email template's text), and reset to their defaults
 
+**AI chat**
+- The **AI** button in the header (or the A key) opens a chat with Claude beside your boards. Ask about them ("what's due this week?") or have it add and change things: tasks (with subtasks, tags, due, deadline, repeat, what they wait for, what they depend on, or from a template; done or archived), notes (attached to tasks if you like), task and email templates, contacts (with their fields), contact lists, links and files in a board's Links, tags (colour, or renamed everywhere), boards and sections. It puts links, local files and folders, contacts and lists on tasks, notes and templates, reusing a link that's already saved. Ask "what did I do this week?" and it reads the days tasks were done and subtasks ticked. It doesn't delete anything
+- **Ask AI about it…** in the menu of a task, note, contact, list, link, board or section (and on a right-click on a tag's column in the Tags view), or the **Ask AI** button when a task, note, template, contact or list is open, opens the chat with that thing attached, plus a few questions that fit it. Claude gets it as it is right then, so "break it into subtasks" or "draft an email to them" just works.
+- It runs [Claude Code](https://claude.com/claude-code) with your own login, so it needs Claude Code installed and signed in (run `claude` once in a terminal). It gets only taskwise's own tools: no shell, no files, no web
+- Each change shows in the chat as a line you can click to open what was made. The board updates as it goes, and Ctrl+Z takes back one answer's changes at a time
+- The conversation carries on from message to message, and across reloads; New chat starts over. To pick the model, set `"chatModel"` (for example `"sonnet"`) in `~/.config/taskwise/settings.json`
+
 ## Network use
 
 taskwise runs locally. It contacts the sites in your Links to get their icons, and
-GitHub for the update check.
+GitHub for the update check. The AI chat, when you use it, sends your messages and
+what Claude reads from your boards to Anthropic through Claude Code.
 
 ## Where data lives
 
@@ -123,6 +131,7 @@ GitHub for the update check.
 - `~/.config/taskwise/config.json`: which folder you chose
 - `~/.config/taskwise/settings.json`: theme, text size, last view and filters
 - `~/.cache/taskwise/favicons/`: link icons
+- `~/.claude/projects/`: the AI chat's conversations, kept by Claude Code
 - `~/.local/state/taskwise/`: update check state, and the server log when
   started without systemd
 - `journalctl --user -u taskwise`: the server log when systemd started it

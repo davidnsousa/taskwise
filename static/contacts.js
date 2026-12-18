@@ -175,7 +175,7 @@ function contactMenu(id, anchor, n, { details = false } = {}) {
     <button data-m="bcc">${ICON.mail} New email, as BCC</button>
     ${emails.length && ws.mailTemplates.length ? `<button data-m="template">${ICON.copy} New email from template…</button>` : ""}
     ${details && it.kind === "contact" ? "" : `<button data-m="copy">${ICON.copy} Copy address${emails.length === 1 ? "" : "es"}</button>`}
-    <hr><button data-m="edit">${ICON.edit} Edit…</button>
+    <hr>${aiMenuItem()}<button data-m="edit">${ICON.edit} Edit…</button>
     ${n ? `<button data-m="remove" class="danger">${ICON.x} Remove from ${kindOf(n)}</button>`
         : `<button data-m="delete" class="danger">${ICON.x} Delete ${it.kind}</button>`}`, d => {
     if (d.copy != null) { copyText(d.copy).then(() => toast(`${d.copyWhat || "Text"} copied.`)); return; }
@@ -187,6 +187,7 @@ function contactMenu(id, anchor, n, { details = false } = {}) {
         copyText(emails.join(", ")).then(() => toast(emails.length === 1 ? "Address copied." : `${emails.length} addresses copied.`));
         break;
       case "edit": (it.kind === "list" ? editContactList : editContact)(id, { after: () => ov?._refresh?.() }); break;
+      case "ai": ov?._close?.(); askAI(it.kind, id, ctLabel(it)); break;
       case "remove": {
         const snapshot = JSON.stringify(ws);
         n.contacts = (n.contacts || []).filter(x => x !== id); n.updated = nowSec();
@@ -667,8 +668,43 @@ document.addEventListener("click", e => {
   const t = e.target.closest?.("#main [data-goto-task]");
   if (t) { openHolder(holder(t.dataset.gotoTask)); return; }
   const r = e.target.closest?.("#main .ct-row[data-ct]");
-  if (r) { const it = ctItem(r.dataset.ct); if (it) (it.kind === "list" ? editContactList : editContact)(it.x.id); }
+  if (r) showContact(r.dataset.ct);
 });
+
+// a contact or list opened to read: who it is (the same card as on a task,
+// with every member of a list), the tasks and notes it's on, and Edit for
+// its editor (readModal in app.js)
+function showContact(id) {
+  const it = ctItem(id); if (!it) return;
+  const list = it.kind === "list", emails = ctEmails(it);
+  const on = holders().filter(n => (n.contacts || []).includes(id));
+  const members = list ? listMembers(it.x) : [];
+  const card = list
+    ? `<div class="ct-card" style="--lc:${listColor(it.x)}"><div class="ct-card-head"><span class="av list">${ICON.users}</span><span class="who"><b>${esc(ctLabel(it))}</b>
+        <span class="u">${members.length} contact${members.length === 1 ? "" : "s"}</span></span></div>
+        ${members.length ? `<div class="ct-card-mem">${members.map(c => `<span title="${esc(c.email || "")}">${esc(ctName(c))}</span>`).join("")}</div>` : `<div class="u ct-card-none">No members yet.</div>`}</div>`
+    : contactCard(it);
+  const o = readModal(`${card}
+    ${on.length ? `<div class="section-f"><span class="lbl">On</span><div class="nv-links">${on.map(n =>
+      `<button class="ct-on" data-goto-holder="${n.id}">${isInfo(n) ? ICON.note || "" : ICON.tasks}${esc(n.title || "(untitled)")}</button>`).join("")}</div></div>` : ""}`, {
+    edit: () => (list ? editContactList : editContact)(id),
+    cls: "ct-read",
+    ai: { kind: it.kind, id, label: ctLabel(it) },
+    acts: [
+      { label: "Delete", cls: "danger", run: () => { closeModal(); deleteContact(id); } },
+      ...(emails.length ? [
+        { label: `${ICON.copy} Copy address${emails.length === 1 ? "" : "es"}`, run: () => copyText(emails.join(", ")).then(() => toast(emails.length === 1 ? "Address copied." : `${emails.length} addresses copied.`)) },
+        { label: `${ICON.mail} New email`, run: () => emailTo(emails, "to", "") },
+      ] : []),
+    ],
+  });
+  o.addEventListener("click", e => {
+    const c = e.target.closest("[data-copy]");
+    if (c) { copyText(c.dataset.copy).then(() => toast(`${c.dataset.copyWhat || "Text"} copied.`)); return; }
+    const g = e.target.closest("[data-goto-holder]");
+    if (g) { const n = holder(g.dataset.gotoHolder); closeModal(); openHolder(n); }
+  });
+}
 
 // drag a contact onto a list to add it there (its own drag state, apart
 // from the board's cards and links)

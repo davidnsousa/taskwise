@@ -257,6 +257,14 @@ function renderTags(main) {
     main.innerHTML = `<div class="vwrap"><div class="lanes">${cols.join("")}</div></div>`;
   });
 }
+// a right-click on a tag's column head: ask the AI about that tag
+document.addEventListener("contextmenu", e => {
+  const head = e.target.closest?.('#main .lane[data-lane^="t:"] .lane-head'); if (!head) return;
+  const name = head.closest(".lane").dataset.lane.slice(2);
+  e.preventDefault();
+  popMenu({ getBoundingClientRect: () => ({ left: e.clientX, bottom: e.clientY }) },
+    `<div class="menu-label">#${esc(name)}</div>${aiMenuItem("Ask AI about this tag…")}`, d => { if (d.m === "ai") askAI("tag", name, "#" + name); });
+});
 function dropTags(n, lane, sub, e) {
   const to = lane.dataset.lane, from = drag.fromLane || "";
   if (to === from) return false;

@@ -27,7 +27,7 @@ LAUNCHER="$INSTALL_DIR/$COMMAND_NAME"
 APP_FILE="main.py"
 REQ_FILE="requirements.txt"
 # everything else copied to $INSTALL_DIR besides $APP_FILE and $REQ_FILE (files or dirs)
-EXTRA_FILES=(static assistant.py transfer.py)
+EXTRA_FILES=(static assistant.py transfer.py capture.py)
 DESKTOP_FILE="/usr/local/share/applications/$COMMAND_NAME.desktop"
 ICON_FILE="/usr/local/share/icons/hicolor/scalable/apps/$COMMAND_NAME.svg"
 MENU_ENTRY=yes   # yes: install an app-menu entry, no: command only
@@ -44,8 +44,10 @@ SERVICE_UNIT="$COMMAND_NAME.service"
 # restart (background server/daemon: stop it, start it again with --start)
 # or leave (a window or terminal app: stopping it could lose unsaved work)
 RUNNING_ON_UPDATE=restart
-# pacman packages the app needs besides Python itself
-SYSTEM_PKGS=(python zenity xdg-utils)
+# pacman packages the app needs besides Python itself (the second row is for
+# taskwise --add: reading the selected text, and its window)
+SYSTEM_PKGS=(python zenity xdg-utils
+             xclip xorg-xprop libx11 libxtst python-gobject gtk3 webkit2gtk-4.1)
 
 GREEN='\033[0;32m'; RED='\033[0;31m'; YELLOW='\033[1;33m'; NC='\033[0m'
 

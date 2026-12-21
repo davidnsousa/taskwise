@@ -18,7 +18,6 @@ try { Object.assign(chat, JSON.parse(localStorage.getItem(CHAT_KEY)) || {}); } c
 chat.busy = false; chat.abort = null; chat.available = null; chat.about = null;
 const chatKeep = () => localStorage.setItem(CHAT_KEY, JSON.stringify({ open: chat.open, session: chat.session, items: chat.items.slice(-200) }));
 
-const CHAT_SPARK = '<svg class="ic" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/></svg>';
 const CHAT_EXAMPLES = [
   "What's due this week?",
   "Add a task to call the printer shop on Monday",
@@ -30,8 +29,6 @@ const CHAT_EXAMPLES = [
 
 // "Ask AI…" in a menu, or a button in a read view: the chat opens with
 // that thing attached, and a few questions that fit it
-const AI_KIND_NAME = { task: "task", note: "note", template: "task template", mail: "email template", contact: "contact",
-  list: "contact list", link: "link", board: "board", section: "section", tag: "tag" };
 const AI_SUGGEST = {
   task: ["Break it into subtasks", "What's left to do, and what's blocking it?", "Draft an email to its contacts about it", "Make a note summarizing it"],
   note: ["Turn it into a task with subtasks", "Summarize it in a few lines", "Which tasks is it relevant to?"],
@@ -63,39 +60,6 @@ function paintAbout() {
     <div class="chat-sugg">${(AI_SUGGEST[a.kind] || []).map(x => `<button type="button" class="chat-ex" data-sugg="${esc(x)}">${esc(x)}</button>`).join("")}</div>`;
   $("#chatAboutX").onclick = () => { chat.about = null; paintAbout(); $("#chatIn").focus(); };
   el.onclick = e => { const b = e.target.closest("[data-sugg]"); if (b && !chat.busy) sendChat(b.dataset.sugg); };
-}
-
-// one line for a tool Claude used: what it did, from its result when there is one
-function toolLine(name, input, result) {
-  let r = null;
-  try { r = result ? JSON.parse(result) : null; } catch {}
-  const made = r?.created || r?.updated || r?.exists;
-  const verb = r?.created ? "Added" : r?.updated ? "Updated" : "";
-  const q = s => `“${esc(s)}”`;
-  switch (name) {
-    case "overview": return { text: "Looked over the boards" };
-    case "find_tasks": return { text: input.query ? `Searched tasks for ${q(input.query)}` : "Looked through the tasks" };
-    case "get_task": return { text: `Read the task ${q(made?.title || r?.title || input.task)}` };
-    case "find_notes": return { text: input.query ? `Searched notes for ${q(input.query)}` : "Looked through the notes" };
-    case "get_note": return { text: `Read the note ${q(r?.title || input.note)}` };
-    case "create_task": case "update_task":
-      if (!made) return { text: `${name === "create_task" ? "Adding" : "Changing"} the task ${q(input.title || input.task || "")}` };
-      return { text: `${made.done && name === "update_task" && input.done ? "Marked done" : verb} the task ${q(made.title)} <span class="muted">${esc([made.board, made.section].filter(Boolean).join(" › "))}</span>`, ref: { kind: "task", id: made.id } };
-    case "create_note": case "update_note":
-      if (!made) return { text: `${name === "create_note" ? "Adding" : "Changing"} the note ${q(input.title || input.note || "")}` };
-      return { text: `${verb} the note ${q(made.title || "(untitled)")}`, ref: { kind: "note", id: made.id } };
-    case "save_task_template": return { text: `${verb || "Saving"} the task template ${q(made?.title || input.title)}`, ref: made && { kind: "templates" } };
-    case "save_email_template": return { text: `${verb || "Saving"} the email template ${q(made?.name || input.name)}`, ref: made && { kind: "templates" } };
-    case "create_board": return { text: `Added the board ${q(made?.name || input.name)}` };
-    case "create_section": return { text: `${r?.exists ? "Found" : "Added"} the section ${q(made?.name || input.name)}${made ? ` on ${esc(made.board)}` : ""}` };
-    case "find_contacts": return { text: input.query ? `Searched contacts for ${q(input.query)}` : "Looked through the contacts" };
-    case "find_links": return { text: input.query ? `Searched links for ${q(input.query)}` : "Looked through the links" };
-    case "save_contact": return { text: `${verb || "Saving"} the contact ${q(made?.name || made?.email || input.name || input.contact || input.email || "")}`, ref: made && { kind: "contact", id: made.id } };
-    case "save_contact_list": return { text: `${verb || "Saving"} the list ${q(made?.name || input.list || input.name || "")}`, ref: made && { kind: "contact", id: made.id } };
-    case "add_link": return { text: `${r?.exists ? "Already had" : "Added"} the link ${q(made?.title || input.title || input.url)}${made ? ` <span class="muted">${esc(made.board)}</span>` : ""}` };
-    case "save_tag": return { text: `${verb || "Saving"} the tag ${q(made?.name || input.name)}${input.rename_to ? ` (renamed from ${q(input.name)})` : ""}` };
-  }
-  return { text: esc(name) };
 }
 
 function renderChat() {
@@ -158,6 +122,7 @@ function openAbout(kind, id) {
       $(`.column[data-board="${b.id}"]`)?.scrollIntoView({ behavior: "smooth", inline: "start", block: "nearest" });
       return;
     }
+    case "templates": ui.view = "templates"; saveSettings(); render(); return;
     case "tag": ui.view = "tags"; saveSettings(); render(); return;
   }
 }
@@ -165,15 +130,7 @@ function openAbout(kind, id) {
 function paintChat() {
   const log = $("#chatLog");
   if (!log) return;
-  let html = chat.items.map(it => {
-    if (it.k === "user") return (it.about ? `<div class="chat-about-line" data-about="${it.about.kind}:${esc(it.about.id)}" title="Open it">${CHAT_SPARK}About the ${AI_KIND_NAME[it.about.kind] || it.about.kind} <b>${esc(it.about.label)}</b></div>` : "")
-      + `<div class="chat-msg user">${esc(it.text)}</div>`;
-    if (it.k === "ai") return `<div class="chat-msg ai md">${MD.render(it.text)}</div>`;
-    if (it.k === "error") return `<div class="chat-msg err">${esc(it.text)}</div>`;
-    const cls = `chat-tool${it.failed ? " failed" : ""}${it.pending ? " pending" : ""}${it.ref ? " link" : ""}`;
-    const ref = it.ref ? ` data-ref="${it.ref.kind}:${it.ref.id || ""}" title="Open it"` : "";
-    return `<div class="${cls}"${ref}>${it.failed ? ICON.x : it.pending ? '<span class="chat-spin"></span>' : ICON.check}<span>${it.text}</span></div>`;
-  }).join("");
+  let html = chatItemsHtml(chat.items);
   if (!chat.items.length) {
     html = chat.available === false
       ? `<div class="chat-empty"><b>Claude Code isn't installed.</b><div class="muted">The chat runs Claude Code with your own login. Install it, run <code>claude</code> once in a terminal to sign in, then come back.</div></div>`
@@ -221,65 +178,10 @@ async function sendChat(text) {
   paintChat();
   await flush();   // so Claude reads the board as it is here
   chat.abort = new AbortController();
-  let ai = null;   // the answer being written
-  const tools = [];
-  const handle = ev => {
-    if (ev.t === "session") chat.session = ev.id;
-    else if (ev.t === "text") {
-      if (!ai) { ai = { k: "ai", text: "" }; chat.items.push(ai); }
-      ai.text += ev.d;
-    } else if (ev.t === "tool") {
-      ai = null;
-      const it = { k: "tool", name: ev.name, input: ev.input, pending: true, ...toolLine(ev.name, ev.input) };
-      chat.items.push(it); tools.push(it);
-    } else if (ev.t === "tool_done" || ev.t === "tool_error") {
-      const it = tools.find(x => x.pending && x.name === ev.name);
-      if (it) {
-        it.pending = false;
-        if (ev.t === "tool_error") { it.failed = true; it.text += ` <span class="muted">— ${esc(ev.text)}</span>`; }
-        else Object.assign(it, toolLine(it.name, it.input, ev.text));
-        delete it.input;
-      }
-    } else if (ev.t === "board") chatReload();
-    else if (ev.t === "done") {
-      if (ev.session) chat.session = ev.session;
-      if (ev.error) {
-        // a conversation Claude Code can't find any more: start a new one next time
-        if (/no conversation found/i.test(ev.text || "")) chat.session = null;
-        chat.items.push({ k: "error", text: ev.text || "Something went wrong." });
-      }
-    }
-    paintChat();
-  };
-  try {
-    const res = await fetch(forProfile("/api/chat"), { method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ message: text, session: chat.session, about: about && { kind: about.kind, id: about.id } }), signal: chat.abort.signal });
-    if (!res.ok) {
-      const data = await res.json().catch(() => ({}));
-      throw new Error(data.error || `The chat failed (${res.status}).`);
-    }
-    const reader = res.body.getReader(), dec = new TextDecoder();
-    let buf = "";
-    for (;;) {
-      const { value, done } = await reader.read();
-      if (done) break;
-      buf += dec.decode(value, { stream: true });
-      let i;
-      while ((i = buf.indexOf("\n\n")) >= 0) {
-        const chunk = buf.slice(0, i); buf = buf.slice(i + 2);
-        const line = chunk.split("\n").find(l => l.startsWith("data: "));
-        if (line) { try { handle(JSON.parse(line.slice(6))); } catch {} }
-      }
-    }
-  } catch (e) {
-    if (e.name === "AbortError") chat.items.push({ k: "error", text: "Stopped." });
-    else chat.items.push({ k: "error", text: e.message || "The chat failed - is taskwise still running?" });
-  } finally {
-    for (const it of tools) if (it.pending) { it.pending = false; it.failed = true; delete it.input; }
-    chat.busy = false; chat.abort = null;
-    chatKeep();
-    paintChat();
-  }
+  await chatTurn(chat, { message: text, about: about && { kind: about.kind, id: about.id } }, { paint: paintChat, changed: chatReload });
+  chat.busy = false; chat.abort = null;
+  chatKeep();
+  paintChat();
 }
 
 $("#chatBtn").onclick = () => toggleChat();

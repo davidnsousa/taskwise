@@ -38,9 +38,32 @@ the app menu or with the commands below.
 | Command | What it does |
 |---|---|
 | `taskwise --open` | open it in your browser, starting it first if needed |
+| `taskwise --add` | add the text selected in any app (see [Add from any app](#add-from-any-app)) |
 | `taskwise --port N` | run in this terminal on another port (Ctrl-C to stop) |
 | `taskwise --start` | start in the background without opening a browser |
 | `taskwise --uninstall`, `-R` | remove taskwise; your board is not touched |
+
+## Add from any app
+
+`taskwise --add` opens a small window with the text selected in whatever app you
+are in, to add as a task, a note, contacts or a link. Bind it to a key in your
+window manager; the window is a dialog, which tiling ones float by themselves. In
+pytwm, for example, in the keys of `pref.py`:
+
+```python
+"super+t": ["taskwise", "--add"],
+```
+
+- What the text is likely to be is guessed: an address alone is a link, a list of emails is contacts, anything else a task with the first line as its title. The tabs change it
+- Pick the profile, board, section, due and tags; it remembers where the last one went. Enter adds it (Ctrl+Enter from the text), Esc closes
+- The rest of what the app has is there too: for a task a template, deadline, repeat, links and files, contacts, notes, what it depends on or waits for; for a note links, contacts, tasks to attach it to and the pin; for contacts a note, fields and lists; for a link its folder, or files picked from disk
+- **Ask AI** gives the text to Claude with what you ask ("make a task with subtasks, due friday", "add these people to my contacts"), like the app's AI chat. The text is sent to Claude only when you ask something
+- With nothing selected it opens empty. `taskwise --add some text` uses that text
+- taskwise needn't be open. To read the selection it presses Ctrl+C in the app and puts your clipboard back; in terminals and code editors it takes the last text selected with the mouse. On Wayland it needs `wl-clipboard`
+
+The window uses GTK and WebKit, which the installer adds. Links in it open in your
+browser. Its storage, which remembers where the last thing went, is in
+`~/.local/share/taskwise/popup`.
 
 ## Update
 

@@ -25,6 +25,10 @@ usage:
                                (what the app-menu entry runs); it stops by
                                itself once you close the last taskwise tab
   taskwise --start             like --open, but without opening the browser
+  taskwise --add               open a small window to add a task, note, contact
+                               or link from the text selected in any app, or to
+                               ask Claude about it. Bind it to a key in your
+                               window manager. "taskwise --add TEXT" uses TEXT
   taskwise --port N ...        use port N instead of the default 8243 (combine
                                with any of the above, e.g. taskwise --port 9000 --open)
   taskwise --help              show this help
@@ -118,6 +122,14 @@ fi
 # running server to restart it on the same port after an update
 export TASKWISE_PORT="$PORT"
 set -- "${args[@]}"
+
+if [ "${1:-}" = "--add" ]; then
+    shift
+    # with socket activation, its first request is what starts the server
+    socket_activated || start_in_background
+    # the system's Python: the venv has no GTK
+    exec /usr/bin/python3 "$INSTALL_DIR/capture.py" "$@"
+fi
 
 for arg in "$@"; do
     case "$arg" in

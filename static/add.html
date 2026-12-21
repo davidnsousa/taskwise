@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Add to Taskwise</title>
+<link rel="icon" type="image/svg+xml" href="/static/icon.svg">
+<link rel="stylesheet" href="/static/app.css">
+<link rel="stylesheet" href="/static/add.css">
+</head>
+<body class="add-page">
+<header>
+  <h1><img class="logo" src="/static/icon.svg" alt="">Add to Taskwise</h1>
+  <div class="spacer"></div>
+  <select id="profile" title="Profile" aria-label="Profile" hidden></select>
+</header>
+<div class="add-tabs"><div class="seg" id="tabs" role="group" aria-label="What to add">
+  <button data-kind="task">Task</button>
+  <button data-kind="note">Note</button>
+  <button data-kind="contact">Contact</button>
+  <button data-kind="link">Link</button>
+  <button data-kind="ai">Ask AI</button>
+</div></div>
+<form id="form" autocomplete="off">
+  <label class="f" data-for="link">Address<input type="text" id="url" placeholder="https://… or a file path" spellcheck="false"></label>
+  <div class="quick" data-for="link" id="pickLink"><button type="button" data-pick="file">Files…</button><button type="button" data-pick="folder">Folder…</button><span class="hint" id="pickedSays"></span></div>
+  <label class="f" data-for="task note link"><span id="titleLbl">Title</span><input type="text" id="title"></label>
+  <label class="f" data-for="task" id="tplWrap">Template<select id="template"></select></label>
+  <label class="f grow" data-for="task note">Text<textarea id="text" placeholder="Markdown; “- [ ] …” makes a subtask"></textarea></label>
+  <div class="grow people" data-for="contact" id="people"></div>
+  <datalist id="fieldNames"></datalist>
+  <div class="f" data-for="contact" id="listsWrap"><span>Lists</span><div class="quick" id="lists"></div></div>
+  <div class="two" data-for="task note link">
+    <label class="f">Board<select id="board"></select></label>
+    <label class="f" data-for="task">Section<select id="section"></select></label>
+    <label class="f" data-for="link" id="folderWrap">Folder<select id="folder"></select></label>
+  </div>
+  <div class="f" data-for="task"><label for="due">Due</label>
+    <div id="dueField"></div></div>
+  <div class="f" data-for="task note"><span>Tags</span><div class="quick" id="tags"></div></div>
+  <div class="f" data-for="task note"><span>More</span><div class="quick" id="opts"></div>
+    <div class="ne-panel" id="panel" hidden></div></div>
+</form>
+<section id="ai" hidden>
+  <details id="selWrap"><summary>Selected text</summary><textarea id="selText" aria-label="Selected text"></textarea></details>
+  <div class="chat-log" id="log"></div>
+  <div class="chat-row"><textarea id="ask" rows="2" placeholder="Tell Claude what to do with it…  (Enter sends)"></textarea>
+    <button class="primary" id="send">Send</button></div>
+</section>
+<section id="saved" hidden></section>
+<footer>
+  <span id="err" role="alert"></span>
+  <div class="spacer"></div>
+  <button id="cancel" title="Esc">Cancel</button>
+  <button class="primary" id="save" title="Enter, or Ctrl+Enter from the text">Add</button>
+</footer>
+<script src="/static/due.js"></script>
+<script src="/static/repeat.js"></script>
+<script src="/static/cal.js"></script>
+<script src="/static/md.js"></script>
+<script src="/static/people.js"></script>
+<script src="/static/chat-core.js"></script>
+<script src="/static/add.js"></script>
+</body>
+</html>

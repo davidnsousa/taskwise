@@ -73,11 +73,7 @@ def change_board(fn):
         board = read_board()
         result = fn(board)
         board["saved"] = now()
-        if p.exists():
-            try:
-                tw.shutil.copy2(p, p.with_suffix(".json.bak"))
-            except OSError:
-                pass
+        tw.back_up(p)
         tw.write_json_atomic(p, board)
     return result
 

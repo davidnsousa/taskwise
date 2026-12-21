@@ -182,6 +182,7 @@ function infoMenu(x, anchor) {
     <button data-m="pin">${ICON.pin} ${x.pinned ? "Unpin" : "Pin to the top"}</button>
     <button data-m="task" title="A new task with this note's text, tags, links and contacts. The note stays, attached to it">${ICON.tasks} Make a task from it</button>
     <button data-m="where">${ICON.chevron} Move to board…</button>
+    ${profileMenuItem()}
     <button data-m="links">${ICON.link} Add link or file…</button>
     <button data-m="contacts">${ICON.users} Add contact or list…</button>
     ${taskEmails(x).length ? `<button data-m="email">${ICON.mail} Email contacts…</button>` : ""}
@@ -203,6 +204,7 @@ function infoMenu(x, anchor) {
       case "contacts": contactPickMenu(x, at); break;
       case "email": taskEmailMenu(x, at); break;
       case "delete": deleteInfo(x); break;
+      case "profile": toProfile("note", x.id, infoTitle(x), boardOf(x)?.name); break;
     }
   });
 }

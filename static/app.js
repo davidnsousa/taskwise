@@ -59,11 +59,16 @@ let settings = {};
 const DEFAULT_UI = { view: "board", q: "", tags: {}, due: "all", board: "", section: "", bookmark: null, sort: { key: "due", dir: 1 }, order: "manual", showDone: false, vopt: {} };
 let ui = structuredClone(DEFAULT_UI);
 
+// the profile this page shows (profiles.js), said on every request
+const PROFILE = new URLSearchParams(location.search).get("profile") || "main";
+const forProfile = url => `${url}${url.includes("?") ? "&" : "?"}profile=${encodeURIComponent(PROFILE)}`;
+
 // ---------- server ----------
 
 async function api(method, url, body) {
-  const res = await fetch(url, { method, headers: body ? { "Content-Type": "application/json" } : {}, body: body ? JSON.stringify(body) : undefined });
+  const res = await fetch(forProfile(url), { method, headers: body ? { "Content-Type": "application/json" } : {}, body: body ? JSON.stringify(body) : undefined });
   const data = await res.json().catch(() => ({}));
+  if (data.no_profile) { dirty = false; location.href = "/"; }   // deleted elsewhere: the server picks another
   return { status: res.status, data };
 }
 
@@ -203,7 +208,8 @@ function setStatus(text, err = false) {
 
 let settingsTimer = null;
 function saveSettings() {
-  settings.ui = { view: ui.view, q: ui.q, tags: ui.tags, due: ui.due, board: ui.board, section: ui.section, sort: ui.sort, order: ui.order, showDone: ui.showDone, vopt: ui.vopt };
+  const mine = { view: ui.view, q: ui.q, tags: ui.tags, due: ui.due, board: ui.board, section: ui.section, sort: ui.sort, order: ui.order, showDone: ui.showDone, vopt: ui.vopt };
+  if (PROFILE === "main") settings.ui = mine; else (settings.uis ||= {})[PROFILE] = mine;   // each profile keeps its own view and filters
   clearTimeout(settingsTimer);
   settingsTimer = setTimeout(() => api("PUT", "/api/settings", settings), 400);
 }
@@ -569,7 +575,7 @@ $("#sidebarBtn").onclick = () => { settings.sidebar = !settings.sidebar; applyLo
 
 async function openLocal(url, reveal = false) {
   try {
-    const res = await fetch("/api/open", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ url, reveal }) });
+    const res = await fetch(forProfile("/api/open"), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ url, reveal }) });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) toast(esc(data.error || "Couldn't open it."), 7000);
   } catch { toast("Taskwise isn't running."); }
@@ -897,6 +903,7 @@ function linkMenu(x, anchor, n, { details = false } = {}) {
     ${local ? `<button data-m="reveal">${ICON.folder} Open containing folder</button>` : ""}
     ${x.board ? `<button data-m="edit">${ICON.edit} Edit…</button>` : ""}
     ${aiMenuItem()}
+    ${x.board && !n ? profileMenuItem() : ""}
     ${details ? "" : `<button data-m="copy">${ICON.copy} Copy ${local ? "path" : "address"}</button>`}
     ${n ? `<hr><button data-m="remove" class="danger">${ICON.x} Remove from ${kindOf(n)}</button>` : x.board ? `<hr><button data-m="delete" class="danger">${ICON.x} Delete link</button>` : ""}`, d => {
     if (d.copy != null) { copyText(d.copy).then(() => toast(`${d.copyWhat || "Text"} copied.`)); return; }
@@ -908,6 +915,7 @@ function linkMenu(x, anchor, n, { details = false } = {}) {
       case "reveal": openLocal(x.b.url, true); break;
       case "ai": askAI("link", x.b.id, x.b.title || x.b.url); break;
       case "edit": editBookmark(x.board, x.b.id); break;
+      case "profile": toProfile("link", x.b.id, x.b.title || x.b.url, x.board.name); break;
       case "copy": copyText(local ? pathOf(x.b.url) : x.b.url).then(() => toast(local ? "Path copied." : "Address copied.")); break;
       case "remove": {
         const snapshot = JSON.stringify(ws);
@@ -1751,6 +1759,7 @@ function boardMenu(b, anchor) {
     <button data-m="add-bm">${ICON.bookmark} Add link</button>
     <button data-m="only">${ICON.eye} Show only this board</button>
     ${aiMenuItem("Ask AI about this board…")}
+    ${profileMenuItem()}
     <hr>${stateItems(b)}
     ${others.length ? `<hr><div class="menu-label">Move to group</div>${others.map(g => `<button data-move="${g.id}"><span class="gdot" style="background:${g.color}"></span>${esc(g.name)}</button>`).join("")}` : ""}
     <hr>${colorRow(b.color)}<hr>
@@ -1762,6 +1771,7 @@ function boardMenu(b, anchor) {
       case "add-sec": addSection(b); break;
       case "add-bm": editBookmark(b, null); break;
       case "ai": askAI("board", b.id, b.name); break;
+      case "profile": toProfile("board", b.id, b.name); break;
       case "only": ui.board = b.id; saveSettings(); render(); break;
       case "collapsed": case "hibernated": setState(b, d.m, !b[d.m]); break;
       case "delete": deleteBoard(b); break;
@@ -1773,6 +1783,7 @@ function groupMenu(g, anchor) {
   popMenu(anchor, `
     <button data-m="rename">${ICON.edit} Rename</button>
     <button data-m="add-board">${ICON.plusSm} Add board</button>
+    ${profileMenuItem()}
     <hr>${stateItems(g)}
     <button data-m="fold-all">${ICON.fold} Collapse all its boards</button>
     <button data-m="unfold-all">${ICON.unfold} Expand all its boards</button>
@@ -1782,6 +1793,7 @@ function groupMenu(g, anchor) {
     switch (d.m) {
       case "rename": { const h3 = $(`.group[data-group="${g.id}"] .group-head h3`); if (h3) renameInline(h3, g); break; }
       case "add-board": addBoard(g.id); break;
+      case "profile": toProfile("group", g.id, g.name); break;
       case "collapsed": case "hibernated": setState(g, d.m, !g[d.m]); break;
       case "fold-all": boardsIn(g).forEach(b => { b.collapsed = true; }); save(); render(); break;
       case "unfold-all": boardsIn(g).forEach(b => { b.collapsed = false; }); save(); render(); break;
@@ -1796,6 +1808,7 @@ function sectionMenu(b, s, anchor) {
     <button data-m="rename">${ICON.edit} Rename</button>
     <button data-m="add">${ICON.plusSm} Add a task here</button>
     ${aiMenuItem("Ask AI about this section…")}
+    ${profileMenuItem()}
     <button data-m="collapse">${s.collapsed ? ICON.unfold : ICON.fold} ${s.collapsed ? "Expand" : "Collapse"}</button>
     ${i > 0 ? `<button data-m="up">Move up</button>` : ""}
     ${i < b.sections.length - 1 ? `<button data-m="down">Move down</button>` : ""}
@@ -1804,6 +1817,7 @@ function sectionMenu(b, s, anchor) {
       case "rename": { const el = $(`.column[data-board="${b.id}"] .section[data-section="${s.id}"] .sec-name`); if (el) renameInline(el, s); break; }
       case "add": newNote(b, s.id); break;
       case "ai": askAI("section", s.id, `${s.name} (${b.name})`); break;
+      case "profile": toProfile("section", s.id, s.name, b.name); break;
       case "collapse": s.collapsed = !s.collapsed; save(); renderMain(); break;
       case "up": case "down": b.sections.splice(i, 1); b.sections.splice(i + (d.m === "up" ? -1 : 1), 0, s); save(); renderMain(); break;
       case "delete": {
@@ -2011,6 +2025,7 @@ function folderMenu(b, f, anchor) {
     <button data-m="bm">${ICON.bookmark} Add link here</button>
     <button data-m="files">${ICON.file} Add local files here…</button>
     <button data-m="sub">${ICON.folder} New subfolder</button>
+    ${profileMenuItem()}
     <button data-m="fold">${folded ? ICON.unfold : ICON.fold} ${folded ? "Expand" : "Collapse"}</button>
     <hr><button data-m="delete" class="danger">Delete folder…</button>`, d => {
     switch (d.m) {
@@ -2018,6 +2033,7 @@ function folderMenu(b, f, anchor) {
       case "bm": editBookmark(b, null, f.id); break;
       case "files": addBmFiles(b, f.id); break;
       case "sub": newBmFolder(b, f.id); break;
+      case "profile": toProfile("folder", f.id, f.name, b.name); break;
       case "fold":
         if (linksView) toggleFold("bmf:" + f.id);
         else { f.collapsed = !f.collapsed; save(); }
@@ -2856,6 +2872,7 @@ function noteMenu(n, x, y) {
     <button data-m="archive">${ICON.archive} ${inArchive(n) ? "Restore from archive" : "Archive"}</button>
     <button data-m="template" title="Start new tasks with this one's text, subtasks, tags, links and contacts">${ICON.copy} Save as template</button>
     <button data-m="toinfo" title="Move it to the Notes view: its text, tags, links and contacts, without due, deadline or done">${ICON.note} Turn into a note</button>
+    ${profileMenuItem()}
     <hr><div class="menu-label">Due ${due}</div>
     <div class="menu-chips">${DUE_CHIPS.map(c => `<button data-due="${c}">${c}</button>`).join("")}<button data-cal-open="">${ICON.calendar} pick a day…</button>${n.due ? `<button data-due="">clear</button>` : ""}</div>
     <div class="menu-label">Deadline ${n.deadline?.target ? dlChip(n) : ""}</div>
@@ -2905,6 +2922,7 @@ function noteMenu(n, x, y) {
       case "links": openNote(n, { panel: "links" }); break;
       case "notes": openNote(n, { panel: "notes" }); break;
       case "toinfo": taskToInfo(n); break;
+      case "profile": toProfile("task", n.id, n.title || "task", b?.name); break;
       case "archive": {
         const snapshot = JSON.stringify(ws), was = inArchive(n);
         setArchived(n, !was); save(); render();
@@ -3043,7 +3061,7 @@ async function openSettings() {
     <div class="section-f"><span class="lbl">Data folder</span>
       <div class="muted">Everything is saved as <code>${esc(cfg.board_file || "")}</code> (with a <code>.bak</code> of the previous save next to it).</div>
       <div class="row"><input type="text" id="sDir" value="${esc(cfg.data_dir || "")}" style="flex:1"><button id="sSwitch">Switch</button></div>
-      <label class="muted"><input type="checkbox" id="sCopy" checked> if that folder has no board.json yet, copy the current one there (otherwise start empty)</label>
+      <label class="muted"><input type="checkbox" id="sCopy" checked> if that folder has no board.json yet, copy your profiles there (otherwise start empty)</label>
       <div id="sErr" class="due-preview bad"></div>
     </div>
     <div class="section-f"><span class="lbl">Tags</span><div class="tag-manage" id="sTags"></div>
@@ -3100,7 +3118,9 @@ async function openSettings() {
     const { data } = await api("POST", "/api/config", { data_dir: $("#sDir", o).value, copy: $("#sCopy", o).checked });
     if (!data.ok) { $("#sErr", o).textContent = data.error; return; }
     closeModal();
+    if (PROFILE !== "main") { location.href = "/"; return; }   // the other folder has its own profiles
     await loadBoard();
+    loadProfiles();
     toast(data.found_existing ? `Opened the board in ${esc(data.data_dir)}` : `Now saving to ${esc(data.data_dir)}`);
   };
 
@@ -3192,12 +3212,13 @@ setInterval(() => { if (Due.todayIso() !== lastDay) { lastDay = Due.todayIso(); 
 (async () => {
   const { data } = await api("GET", "/api/settings");
   settings = data || {};
-  ui = { ...structuredClone(DEFAULT_UI), ...(settings.ui || {}), bookmark: null };
+  ui = { ...structuredClone(DEFAULT_UI), ...((PROFILE === "main" ? settings.ui : settings.uis?.[PROFILE]) || {}), bookmark: null };
   delete ui.tags.done;   // a "done" tag filter from before Show done
   ui.vopt ||= {};
   if (!$(`#viewSeg [data-view="${ui.view}"]`)) ui.view = "board";
   delete ui.project;
   applyLook();
+  if (settings.profile !== PROFILE && (settings.profile || PROFILE !== "main")) { settings.profile = PROFILE; saveSettings(); }   // the one to open next time
   api("GET", "/api/config").then(r => { HOME = r.data.home || ""; });
   await loadBoard();
 })();

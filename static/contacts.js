@@ -175,7 +175,7 @@ function contactMenu(id, anchor, n, { details = false } = {}) {
     <button data-m="bcc">${ICON.mail} New email, as BCC</button>
     ${emails.length && ws.mailTemplates.length ? `<button data-m="template">${ICON.copy} New email from template…</button>` : ""}
     ${details && it.kind === "contact" ? "" : `<button data-m="copy">${ICON.copy} Copy address${emails.length === 1 ? "" : "es"}</button>`}
-    <hr>${aiMenuItem()}<button data-m="edit">${ICON.edit} Edit…</button>
+    <hr>${aiMenuItem()}${n ? "" : profileMenuItem()}<button data-m="edit">${ICON.edit} Edit…</button>
     ${n ? `<button data-m="remove" class="danger">${ICON.x} Remove from ${kindOf(n)}</button>`
         : `<button data-m="delete" class="danger">${ICON.x} Delete ${it.kind}</button>`}`, d => {
     if (d.copy != null) { copyText(d.copy).then(() => toast(`${d.copyWhat || "Text"} copied.`)); return; }
@@ -196,6 +196,7 @@ function contactMenu(id, anchor, n, { details = false } = {}) {
         break;
       }
       case "delete": deleteContact(id); break;
+      case "profile": toProfile(it.kind, id, ctLabel(it)); break;
     }
   });
 }

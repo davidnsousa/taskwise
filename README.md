@@ -7,7 +7,8 @@ views.
 
 ![taskwise board](docs/board.png)
 
-Everything is saved to one file, `board.json`, in a folder you choose. Put it in
+Everything is saved to one file, `board.json`, in a folder you choose (one more
+for each extra profile). Put it in
 a synced folder to use the same boards on several machines.
 
 ## Install
@@ -47,6 +48,13 @@ taskwise tells you when there is a newer version on GitHub, checking at most onc
 an hour. To update, run `git pull` and then `./install.sh` again.
 
 ## Features
+
+**Profiles**
+- Separate sets of everything (Work and Personal, say): each profile has its own boards, tasks, notes, contacts, links, templates, tags, filters, undo history and AI chat. Theme, text size and email settings are shared
+- The button next to the name shows the profile you're in; click it to switch, add, rename, recolour or delete one. What you have now is the first profile, Main, which can be renamed but not deleted. Each browser tab keeps its own profile, so two can be open side by side
+- With more than one, **Move to profile…** is in the menu of a group, board, section, task, note, contact, contact list, link and link folder, and on a right-click on a template. It can move or copy, and be undone from the message that follows
+- What a thing uses goes along: a board takes its tasks, notes and links, a task the notes attached to it. Contacts and tags are copied, or matched to ones already there (contacts by email), and stay in the first profile's address book until you move them. A note or link that something staying behind still uses is left there too. Dependencies are kept only between tasks that move together
+- Deleting a profile only renames its file, to `board-<id>.deleted.json`
 
 **Boards**
 - Groups, boards and sections, with drag and drop
@@ -128,6 +136,8 @@ what Claude reads from your boards to Anthropic through Claude Code.
 
 - `<your folder>/board.json`: everything on your boards; `board.json.bak` is the
   previous save
+- `<your folder>/board-<id>.json`: the same for each other profile, and
+  `profiles.json`: the profiles' names and colours
 - `~/.config/taskwise/config.json`: which folder you chose
 - `~/.config/taskwise/settings.json`: theme, text size, last view and filters
 - `~/.cache/taskwise/favicons/`: link icons

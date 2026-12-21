@@ -1,7 +1,7 @@
 """taskwise - project boards with tasks, bookmarks, tags and easy due dates.
 
-A local FastAPI server; the page runs in the browser. The whole board is one
-JSON file (board.json) in a folder you choose on first run - pick a synced
+A local FastAPI server; the page runs in the browser. Each profile's boards
+are one JSON file (board.json for the first) in a folder you choose on first run - pick a synced
 folder to have it on several machines. The chosen folder is remembered in
 ~/.config/taskwise/config.json.
 """
@@ -10,6 +10,7 @@ import asyncio
 import hashlib
 import json
 import os
+import random
 import re
 import shutil
 import signal
@@ -23,14 +24,17 @@ import urllib.request
 import fcntl
 import sys
 from contextlib import asynccontextmanager, contextmanager
+from contextvars import ContextVar
 from datetime import datetime
 from html.parser import HTMLParser
 from pathlib import Path
 
 import uvicorn
 from fastapi import FastAPI, Request, Response
-from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
+
+import transfer
 
 STATIC_DIR = Path(__file__).parent / "static"
 # the launcher's --port sets TASKWISE_PORT
@@ -114,9 +118,49 @@ def data_dir() -> Path | None:
     return Path(d) if d else None
 
 
-def board_path() -> Path | None:
+# ---------- profiles ----------
+# Each profile has its own boards, notes, contacts, tags, templates and links,
+# in a file of its own in the data folder: board.json for the first one (id
+# "main", which is always there), board-<id>.json for the others. Their names
+# and colours are in profiles.json beside them.
+#
+# A page says which one it shows with ?profile=<id> on every request, so two
+# tabs can have two profiles open; the AI chat's tools (assistant.py) are told
+# through TASKWISE_PROFILE.
+
+PROFILES_FILE = "profiles.json"
+MAIN_PROFILE = "main"
+PROFILE_COLOR = "#3b82f6"
+_profile = ContextVar("profile", default=os.environ.get("TASKWISE_PROFILE") or MAIN_PROFILE)
+
+
+def profiles() -> list:
     d = data_dir()
-    return d / BOARD_FILE if d else None
+    saved = read_json(d / PROFILES_FILE, []) if d else []
+    out = [p for p in saved if isinstance(p, dict) and re.fullmatch(r"[a-z0-9]{1,32}", str(p.get("id")))] if isinstance(saved, list) else []
+    if not any(p["id"] == MAIN_PROFILE for p in out):
+        out.insert(0, {"id": MAIN_PROFILE, "name": "Main", "color": PROFILE_COLOR})
+    return out
+
+
+def profile_named(pid):
+    return next((p for p in profiles() if p["id"] == pid), None)
+
+
+def board_path(profile: str | None = None) -> Path | None:
+    """The board file of a profile: the one this request is about by default."""
+    d = data_dir()
+    pid = profile or _profile.get()
+    return d / (BOARD_FILE if pid == MAIN_PROFILE else f"board-{pid}.json") if d else None
+
+
+def back_up(p: Path):
+    """One rolling backup of the previous version, beside the board."""
+    if p.exists():
+        try:
+            shutil.copy2(p, p.with_suffix(".json.bak"))
+        except OSError:
+            pass
 
 
 def file_rev(path: Path) -> str:
@@ -131,7 +175,8 @@ def file_rev(path: Path) -> str:
 
 @contextmanager
 def board_lock():
-    """Held while board.json is checked and written: by the page's saves and
+    """Held while a board file is checked and written (one lock for all the
+    profiles, as moving things changes two): by the page's saves and
     by the AI chat's tools (assistant.py, another process), so neither writes
     over a version the other has just saved."""
     p = board_path()
@@ -144,8 +189,8 @@ def board_lock():
             fcntl.flock(f, fcntl.LOCK_UN)
 
 
-def load_board() -> dict:
-    p = board_path()
+def load_board(profile: str | None = None) -> dict:
+    p = board_path(profile)
     if p is None or not p.exists():
         return empty_board()
     board = read_json(p, None)
@@ -194,13 +239,23 @@ async def only_from_taskwise(request, call_next):
     origin = request.headers.get("origin")
     if request.method not in ("GET", "HEAD", "OPTIONS") and origin is not None and origin not in ALLOWED_ORIGINS:
         return Response("Forbidden origin", status_code=403)
+    pid = request.query_params.get("profile")
+    if pid and request.url.path.startswith("/api/") and data_dir() is not None:
+        if profile_named(pid) is None:   # deleted, in another tab or on another machine
+            return JSONResponse({"error": "This profile isn't there any more.", "no_profile": True}, status_code=404)
+        _profile.set(pid)
     return await call_next(request)
 
 
 @app.get("/")
-def index():
+def index(profile: str = ""):
     if data_dir() is None:
         return FileResponse(STATIC_DIR / "setup.html", headers={"Cache-Control": "no-cache"})
+    # with several profiles the address says which one, so each tab keeps its own
+    if len(profiles()) > 1 and profile_named(profile) is None:
+        last = str(read_json(SETTINGS_PATH, {}).get("profile") or "")
+        pid = last if profile_named(last) else MAIN_PROFILE
+        return RedirectResponse(f"/?profile={pid}", headers={"Cache-Control": "no-store"})
     return FileResponse(STATIC_DIR / "index.html", headers={"Cache-Control": "no-cache"})
 
 
@@ -213,13 +268,13 @@ def favicon():
 def api_get_config():
     d = data_dir()
     return {"data_dir": str(d) if d else None, "default": DEFAULT_DATA_DIR, "home": str(Path.home()),
-            "board_file": str(d / BOARD_FILE) if d else None}
+            "board_file": str(board_path()) if d else None}
 
 
 @app.post("/api/config")
 async def api_set_config(request: Request):
     """Choose (or switch) the data folder. When switching to a folder without
-    a board yet, copy=true copies the current board there; otherwise it
+    a board yet, copy=true copies the current profiles there; otherwise it
     starts empty. A folder that already has a board.json is simply used."""
     payload = await request.json()
     raw = (payload.get("data_dir") or "").strip()
@@ -239,9 +294,11 @@ async def api_set_config(request: Request):
     new_board = target / BOARD_FILE
     found = new_board.exists()
     if not found:
-        old = board_path()
+        old = board_path(MAIN_PROFILE)
         if payload.get("copy") and old is not None and old.exists():
-            shutil.copy2(old, new_board)
+            for f in [old.parent / PROFILES_FILE, *(board_path(p["id"]) for p in profiles())]:
+                if f.exists():
+                    shutil.copy2(f, target / f.name)
         else:
             write_json_atomic(new_board, empty_board())
     write_json_atomic(CONFIG_PATH, {"data_dir": str(target)})
@@ -282,15 +339,157 @@ async def api_put_board(request: Request):
         current = file_rev(p)
         if not payload.get("force") and payload.get("rev") != current:
             return JSONResponse({"error": "changed on disk", "rev": current}, status_code=409)
-        # one rolling backup of the previous version, beside the board
-        if p.exists():
-            try:
-                shutil.copy2(p, p.with_suffix(".json.bak"))
-            except OSError:
-                pass
+        back_up(p)
         board["saved"] = int(time.time())
         write_json_atomic(p, board)
         return {"ok": True, "rev": file_rev(p)}
+
+
+@app.get("/api/profiles")
+def api_profiles():
+    return {"profiles": profiles()}
+
+
+def _profile_name(payload):
+    return " ".join(str(payload.get("name") or "").split())[:60]
+
+
+def _color(payload):
+    c = str(payload.get("color") or "")
+    return c if re.fullmatch(r"#[0-9a-fA-F]{6}", c) else None
+
+
+def _save_profiles(items):
+    write_json_atomic(data_dir() / PROFILES_FILE, items)
+
+
+@app.post("/api/profiles")
+async def api_add_profile(request: Request):
+    payload = await request.json()
+    name = _profile_name(payload)
+    if data_dir() is None or not name:
+        return JSONResponse({"error": "Give the profile a name."}, status_code=400)
+    with board_lock():
+        items = profiles()
+        if any(p["name"].lower() == name.lower() for p in items):
+            return JSONResponse({"error": f"There is already a profile called “{name}”."}, status_code=400)
+        p = {"id": "".join(random.choices("abcdefghijklmnopqrstuvwxyz0123456789", k=10)), "name": name,
+             "color": _color(payload) or PROFILE_COLOR}
+        write_json_atomic(board_path(p["id"]), empty_board())
+        _save_profiles([*items, p])
+    return {"profile": p}
+
+
+@app.put("/api/profiles/{pid}")
+async def api_change_profile(pid: str, request: Request):
+    payload = await request.json()
+    if data_dir() is None:
+        return JSONResponse({"error": "no data folder chosen"}, status_code=409)
+    with board_lock():
+        items = profiles()
+        p = next((x for x in items if x["id"] == pid), None)
+        if p is None:
+            return JSONResponse({"error": "This profile isn't there any more."}, status_code=404)
+        name = _profile_name(payload) or p["name"]
+        if any(x is not p and x["name"].lower() == name.lower() for x in items):
+            return JSONResponse({"error": f"There is already a profile called “{name}”."}, status_code=400)
+        p.update(name=name, color=_color(payload) or p.get("color") or PROFILE_COLOR)
+        _save_profiles(items)
+    return {"profile": p}
+
+
+@app.delete("/api/profiles/{pid}")
+def api_delete_profile(pid: str):
+    """Take a profile off the list. Its file is only renamed, so a mistake
+    can be put right by hand."""
+    if pid == MAIN_PROFILE:
+        return JSONResponse({"error": "The first profile can't be deleted, only renamed."}, status_code=400)
+    if data_dir() is None or profile_named(pid) is None:
+        return JSONResponse({"error": "This profile isn't there any more."}, status_code=404)
+    with board_lock():
+        f = board_path(pid)
+        kept = f.with_name(f"board-{pid}.deleted.json")
+        if f.exists():
+            os.replace(f, kept)
+        _save_profiles([p for p in profiles() if p["id"] != pid])
+    return {"ok": True, "kept": str(kept)}
+
+
+@app.get("/api/profiles/{pid}/boards")
+def api_profile_boards(pid: str):
+    """The boards of another profile, to pick where something goes."""
+    if profile_named(pid) is None:
+        return JSONResponse({"error": "This profile isn't there any more."}, status_code=404)
+    try:
+        board = load_board(pid)
+    except ValueError as e:
+        return JSONResponse({"error": str(e)}, status_code=500)
+    groups = {g["id"]: g for g in board["groups"]}
+    return {"boards": [{"id": b["id"], "name": b["name"], "group": groups.get(b.get("groupId"), {}).get("name", ""),
+                        "asleep": bool(b.get("hibernated") or groups.get(b.get("groupId"), {}).get("hibernated"))}
+                       for b in board["boards"]]}
+
+
+_last_transfer = None   # {token, files: [(path, bytes before or None, rev after)]}, for its Undo
+
+
+@app.post("/api/transfer")
+async def api_transfer(request: Request):
+    """Move or copy something from this profile to another (transfer.py).
+    The page sends the rev it has, as when saving."""
+    global _last_transfer
+    payload = await request.json()
+    to = str(payload.get("to") or "")
+    if data_dir() is None or profile_named(to) is None or to == _profile.get():
+        return JSONResponse({"error": "Pick another profile."}, status_code=400)
+    a, b, copy = board_path(), board_path(to), bool(payload.get("copy"))
+    with board_lock():
+        if payload.get("rev") != file_rev(a):
+            return JSONResponse({"error": "The board was changed on disk meanwhile. Try again."}, status_code=409)
+        before = {p: p.read_bytes() if p.exists() else None for p in (a, b)}
+        try:
+            src, dst = load_board(), load_board(to)
+            went = transfer.transfer(src, dst, payload.get("kind"), str(payload.get("id") or ""), copy,
+                                     payload.get("board") or None, payload.get("new_board") or None)
+        except (ValueError, transfer.TransferError) as e:
+            return JSONResponse({"error": str(e)}, status_code=400)
+        changed = [(b, dst)] if copy else [(b, dst), (a, src)]
+        try:
+            # where it goes first: if the second save fails nothing is lost
+            for p, data in changed:
+                back_up(p)
+                data["saved"] = int(time.time())
+                write_json_atomic(p, data)
+        except OSError as e:
+            _put_back([(p, before[p]) for p, _ in changed])
+            return JSONResponse({"error": f"Couldn't save: {e}"}, status_code=500)
+        token = os.urandom(8).hex()
+        _last_transfer = {"token": token, "files": [(p, before[p], file_rev(p)) for p, _ in changed]}
+    return {"ok": True, "undo": token, **went}
+
+
+def _put_back(files):
+    for p, data in files:
+        if data is None:
+            p.unlink(missing_ok=True)
+        else:
+            write_json_atomic(p, json.loads(data))
+
+
+@app.post("/api/transfer/undo")
+async def api_transfer_undo(request: Request):
+    """Put both files back as they were, if neither has changed since."""
+    global _last_transfer
+    token = (await request.json()).get("undo")
+    last = _last_transfer
+    if data_dir() is None or last is None or last["token"] != token:
+        return JSONResponse({"error": "That can't be undone any more."}, status_code=409)
+    with board_lock():
+        if any(file_rev(p) != rev for p, _, rev in last["files"]):
+            return JSONResponse({"error": "One of the profiles was changed since, so this can't be undone. You can move it back instead."}, status_code=409)
+        _put_back([(p, data) for p, data, _ in last["files"]])
+        _last_transfer = None
+    return {"ok": True}
 
 
 @app.get("/api/settings")
@@ -768,12 +967,17 @@ async def api_chat(request: Request):
 
     mcp = {"mcpServers": {"taskwise": {
         "command": sys.executable, "args": [str(Path(__file__).parent / "assistant.py")],
-        "env": {"PYTHONPATH": str(Path(__file__).parent)}}}}
+        "env": {"PYTHONPATH": str(Path(__file__).parent), "TASKWISE_PROFILE": _profile.get()}}}}
     today = datetime.now().strftime("%A %Y-%m-%d")
+    about_profile = ""
+    if len(profiles()) > 1:
+        about_profile = (f"\n\nThe user keeps separate profiles, each with its own boards, notes and contacts. This is the profile "
+                         f"“{profile_named(_profile.get())['name']}”; you can't see or change the others. Moving something to another "
+                         "profile is done in the app, from the thing's menu.")
     cmd = [claude, "-p", "--output-format", "stream-json", "--verbose", "--include-partial-messages",
            "--mcp-config", json.dumps(mcp), "--strict-mcp-config",
            "--tools", "", "--allowedTools", "mcp__taskwise",
-           "--system-prompt", CHAT_SYSTEM.replace("{today}", today)]
+           "--system-prompt", CHAT_SYSTEM.replace("{today}", today) + about_profile]
     model = read_json(SETTINGS_PATH, {}).get("chatModel")
     if model:
         cmd += ["--model", str(model)]

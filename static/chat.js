@@ -8,7 +8,7 @@
 // on) is kept in localStorage, so it survives a reload. New chat starts over.
 "use strict";
 
-const CHAT_KEY = "taskwise.chat";
+const CHAT_KEY = "taskwise.chat" + (PROFILE === "main" ? "" : "." + PROFILE);   // each profile has its own conversation
 const chat = { open: false, busy: false, abort: null, available: null, session: null, items: [], about: null };
 // items: { k: "user"|"ai"|"tool"|"error", text, name?, ref?, about? }
 // about: what the next message is about, from "Ask AI…" in a menu:
@@ -252,7 +252,7 @@ async function sendChat(text) {
     paintChat();
   };
   try {
-    const res = await fetch("/api/chat", { method: "POST", headers: { "Content-Type": "application/json" },
+    const res = await fetch(forProfile("/api/chat"), { method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ message: text, session: chat.session, about: about && { kind: about.kind, id: about.id } }), signal: chat.abort.signal });
     if (!res.ok) {
       const data = await res.json().catch(() => ({}));

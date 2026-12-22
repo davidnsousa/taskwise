@@ -536,8 +536,15 @@ function renderFilters() {
   }
   $("#activeChips").innerHTML = chips.join("");
   renderCounts();
-  $$("#viewSeg button").forEach(b => b.classList.toggle("on", b.dataset.view === ui.view));
+  const onTasks = isTaskView(ui.view);
+  if (onTasks && vopt("taskView", "board") !== ui.view) setVopt("taskView", ui.view);
+  $$("#viewSeg button").forEach(b => b.classList.toggle("on", b.dataset.view === ui.view || (b.dataset.view === "tasks" && onTasks)));
+  $("#taskSeg").hidden = !onTasks;
 }
+// the views of the tasks (the second row of tabs), and the one Tasks opens:
+// the one last used
+const isTaskView = v => !!$(`#taskSeg [data-view="${v}"]`);
+const taskView = () => (isTaskView(vopt("taskView", "board")) ? vopt("taskView", "board") : "board");
 function renderCounts() {
   // done tasks only count while Show done is on (Board keeps them in its Archive)
   const awake = awakeNotes().filter(n => ui.showDone || !isDone(n));
@@ -567,7 +574,11 @@ $("#tagFilters").onclick = e => {
 };
 $("#activeChips").onclick = e => { if (e.target.closest("[data-clear]")) { ui.bookmark = null; render(); } };
 $("#clearFilters").onclick = () => { ui.q = ""; ui.tags = {}; ui.due = "all"; ui.board = ""; ui.section = ""; ui.bookmark = null; saveSettings(); render(); };
-$("#viewSeg").onclick = e => { const v = e.target.closest("[data-view]")?.dataset.view; if (v) { ui.view = v; saveSettings(); render(); } };
+$("#viewSeg").onclick = e => {
+  let v = e.target.closest("[data-view]")?.dataset.view;
+  if (v === "tasks") v = isTaskView(ui.view) ? ui.view : taskView();
+  if (v) { ui.view = v; saveSettings(); render(); }
+};
 $("#outOfSight").onclick = () => { settings.sidebar = true; applyLook(); saveSettings(); renderSidebar(); };
 $("#sidebarBtn").onclick = () => { settings.sidebar = !settings.sidebar; applyLook(); saveSettings(); renderSidebar(); };
 
@@ -3185,7 +3196,7 @@ setInterval(() => { if (Due.todayIso() !== lastDay) { lastDay = Due.todayIso(); 
   ui = { ...structuredClone(DEFAULT_UI), ...((PROFILE === "main" ? settings.ui : settings.uis?.[PROFILE]) || {}), bookmark: null };
   delete ui.tags.done;   // a "done" tag filter from before Show done
   ui.vopt ||= {};
-  if (!$(`#viewSeg [data-view="${ui.view}"]`)) ui.view = "board";
+  if (ui.view === "tasks" || !$(`#viewSeg [data-view="${ui.view}"]`)) ui.view = "board";
   delete ui.project;
   applyLook();
   if (settings.profile !== PROFILE && (settings.profile || PROFILE !== "main")) { settings.profile = PROFILE; saveSettings(); }   // the one to open next time

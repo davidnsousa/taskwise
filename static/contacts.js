@@ -176,6 +176,7 @@ function contactMenu(id, anchor, n, { details = false } = {}) {
     ${emails.length && ws.mailTemplates.length ? `<button data-m="template">${ICON.copy} New email from template…</button>` : ""}
     ${details && it.kind === "contact" ? "" : `<button data-m="copy">${ICON.copy} Copy address${emails.length === 1 ? "" : "es"}</button>`}
     <hr>${aiMenuItem()}${n ? "" : profileMenuItem()}<button data-m="edit">${ICON.edit} Edit…</button>
+    ${!n && it.kind === "contact" && ws.contacts.length > 1 ? `<button data-m="merge">${ICON.user} Merge with another contact…</button>` : ""}
     ${n ? `<button data-m="remove" class="danger">${ICON.x} Remove from ${kindOf(n)}</button>`
         : `<button data-m="delete" class="danger">${ICON.x} Delete ${it.kind}</button>`}`, d => {
     if (d.copy != null) { copyText(d.copy).then(() => toast(`${d.copyWhat || "Text"} copied.`)); return; }
@@ -196,6 +197,7 @@ function contactMenu(id, anchor, n, { details = false } = {}) {
         break;
       }
       case "delete": deleteContact(id); break;
+      case "merge": mergeContactPick(id); break;
       case "profile": toProfile(it.kind, id, ctLabel(it)); break;
     }
   });
@@ -210,6 +212,120 @@ function deleteContact(id) {
   for (const n of holders()) if (n.contacts?.includes(id)) n.contacts = n.contacts.filter(x => x !== id);
   save(); render();
   offerUndo(`Deleted ${it.kind} “${esc(ctLabel(it))}”.`, snapshot);
+}
+
+// ---------- merging two contacts into one ----------
+// The kept contact takes the other's place everywhere: on tasks, notes,
+// templates and email templates, and in its lists. Each email, note and
+// field value can be kept or dropped, so both phones can stay; one name.
+
+// first: which contact to merge with (ones that look like the same person first)
+function mergeContactPick(id) {
+  const a = contactById(id); if (!a) return;
+  const words = c => new Set(`${c.name || ""} ${(c.email || "").replace(/@.*/, "")}`.toLowerCase().split(/[\s._-]+/).filter(w => w.length > 1));
+  const aw = words(a), alike = c => [...words(c)].filter(w => aw.has(w)).length;
+  const others = ws.contacts.filter(c => c !== a)
+    .map(c => ({ c, k: alike(c) })).sort((x, y) => y.k - x.k || ctName(x.c).localeCompare(ctName(y.c)));
+  const o = modal(`<h3>Merge “${esc(ctName(a))}” with…</h3>
+    <div class="mem-head"><span class="mem-search">${ICON_SEARCH}<input type="text" id="mgQ" placeholder="Search contacts"></span>
+      <span class="hint">Pick the other contact. Next you choose what to keep.</span></div>
+    <div class="mem-grid" id="mgList">${others.map(({ c, k }) => memCard(`data-mg="${c.id}"`, false, ctName(c), c.email || "", "", k ? "looks like the same person" : "")).join("")}</div>
+    <div class="foot"><div class="spacer"></div><button id="mgCancel">Cancel</button><button class="primary" id="mgNext" disabled>Next</button></div>`, "wide");
+  let pick = null;
+  $("#mgList", o).addEventListener("change", e => {
+    const b = e.target.closest("[data-mg]"); if (!b) return;
+    $$("[data-mg]", o).forEach(x => { if (x !== b) x.checked = false; });
+    pick = b.checked ? b.dataset.mg : null;
+    $("#mgNext", o).disabled = !pick;
+  });
+  $("#mgList", o).addEventListener("dblclick", e => { const b = e.target.closest(".mem")?.querySelector("[data-mg]"); if (b) mergeContactChoose(id, b.dataset.mg); });
+  $("#mgQ", o).addEventListener("input", e => {
+    const q = e.target.value.toLowerCase().split(/\s+/).filter(Boolean);
+    $$(".mem", o).forEach(m => { m.hidden = !q.every(w => m.dataset.q.includes(w)); });
+  });
+  $("#mgQ", o).focus();
+  $("#mgCancel", o).onclick = closeModal;
+  $("#mgNext", o).onclick = () => pick && mergeContactChoose(id, pick);
+}
+
+// then: what to keep
+function mergeContactChoose(aId, bId) {
+  const a = contactById(aId), b = contactById(bId); if (!a || !b) return;
+  // each row: a key, its label and the values the two have (once each)
+  const vals = (...xs) => [...new Set(xs.map(v => (v || "").trim()).filter(Boolean))];
+  const keys = [...new Set([...Object.keys(a.fields || {}), ...Object.keys(b.fields || {})])];
+  const rows = [["email", "Email", vals(a.email, b.email)], ["note", "Note", vals(a.note, b.note)],
+    ...keys.map(k => ["f:" + k, k, vals(a.fields?.[k], b.fields?.[k])])].filter(r => r[2].length);
+  const names = vals(a.name, b.name);
+  // a value: a tick box to keep it (or the name's one choice); all ticked to start
+  const box = (key, v, i, type = "checkbox") => `<label class="mg-v"><input type="${type}" name="mg-${esc(key)}" value="${i}" checked><span>${esc(v)}</span></label>`;
+  const line = (label, html, many) => `<span class="mg-k">${esc(label)}</span>${many ? html : html.replace('class="mg-v"', 'class="mg-v" style="grid-column: span 2"')}`;
+  const lists = ws.contactLists.filter(l => (l.members || []).some(m => m === aId || m === bId));
+  const on = holders().filter(n => (n.contacts || []).some(x => x === aId || x === bId)).length;
+  const o = modal(`<h3>Merge two contacts</h3>
+    <div class="hint">Tick everything to keep: two phones, addresses or emails can all stay. One contact is left, and it takes the other’s place on its tasks and notes, in templates and in lists.</div>
+    <div class="mg-grid">
+      ${names.length ? line("Name", names.map((v, i) => box("name", v, i, "radio").replace(" checked", i ? "" : " checked")).join(""), names.length > 1) : ""}
+      ${rows.map(([key, label, vs]) => line(label, vs.map((v, i) => box(key, v, i)).join(""), vs.length > 1)
+        + (key === "email" && vs.length > 1 ? `<span></span><div class="mg-main" style="grid-column: span 2">Main email:
+            ${vs.map((v, i) => `<label><input type="radio" name="mg-main" value="${i}" ${i ? "" : "checked"}> ${esc(v)}</label>`).join("")}
+            <span class="hint">the others are kept as Email 2…</span></div>` : "")).join("")}
+      ${lists.length ? `<span class="mg-k">Lists</span><span class="mg-v kept" style="grid-column: span 2">${lists.map(l => esc(l.name)).join(", ")}</span>` : ""}</div>
+    ${on ? `<div class="hint">Between them they're on ${on} task${on === 1 ? "" : "s"} or note${on === 1 ? "" : "s"}.</div>` : ""}
+    <div id="mgErr" class="due-preview bad"></div>
+    <div class="foot"><button id="mgBack" class="ghost">Back</button><div class="spacer"></div><button id="mgCancel">Cancel</button><button class="primary" id="mgOk">Merge</button></div>`, "wide");
+  const kept = key => [...o.querySelectorAll(`input[name="mg-${CSS.escape(key)}"]:checked`)].map(x => +x.value);
+  // the main email can only be one that is kept
+  const syncMain = () => {
+    const k = kept("email"), mains = [...o.querySelectorAll('input[name="mg-main"]')];
+    mains.forEach(r => { r.disabled = !k.includes(+r.value); r.parentElement.classList.toggle("off", r.disabled); });
+    if (mains.length && !mains.some(r => r.checked && !r.disabled)) { const f = mains.find(r => !r.disabled); if (f) f.checked = true; }
+    const m = o.querySelector(".mg-main"); if (m) m.hidden = k.length < 2;
+  };
+  o.addEventListener("change", syncMain);
+  syncMain();
+  $("#mgBack", o).onclick = () => mergeContactPick(aId);
+  $("#mgCancel", o).onclick = closeModal;
+  $("#mgOk", o).onclick = () => {
+    const emails = rows.find(r => r[0] === "email")?.[2] || [];
+    const keptEmails = kept("email").map(i => emails[i]);
+    if (!keptEmails.length) { $("#mgErr", o).textContent = "Keep at least one email: a contact needs one."; return; }
+    const mainI = +(o.querySelector('input[name="mg-main"]:checked')?.value ?? kept("email")[0]);
+    const main = keptEmails.includes(emails[mainI]) ? emails[mainI] : keptEmails[0];
+    const picked = { name: names[+(o.querySelector('input[name="mg-name"]:checked')?.value ?? 0)] || "", email: main, note: "", fields: [] };
+    for (const [key, label, vs] of rows) {
+      const ks = kept(key).map(i => vs[i]);
+      if (key === "note") picked.note = ks.join("; ");
+      else if (key === "email") ks.filter(v => v !== main).forEach(v => picked.fields.push(["Email", v]));
+      else ks.forEach(v => picked.fields.push([label, v]));
+    }
+    mergeContacts(aId, bId, picked);
+    closeModal();
+  };
+}
+
+// picked: { name, email, note, fields: [[name, value]] }. A name that comes
+// more than once gets a number: Phone, Phone 2…
+function mergeContacts(aId, bId, picked) {
+  const a = contactById(aId), b = contactById(bId); if (!a || !b) return;
+  const snapshot = JSON.stringify(ws), was = ctName(b);
+  a.name = picked.name; a.email = picked.email;
+  if (picked.note) a.note = picked.note; else delete a.note;
+  const fields = {};
+  for (const [k, v] of picked.fields) {
+    let key = k, i = 1;
+    while (key in fields || (k === "Email" && i === 1)) key = `${k} ${++i}`;   // the main email is Email 1
+    fields[key] = v;
+  }
+  if (Object.keys(fields).length) a.fields = fields; else delete a.fields;
+  // b's place, everywhere a contact id can be, goes to a (once)
+  const swap = ids => [...new Set(ids.map(x => (x === bId ? aId : x)))];
+  for (const x of [...holders(), ...ws.templates, ...ws.mailTemplates]) if (x.contacts?.includes(bId)) x.contacts = swap(x.contacts);
+  for (const l of ws.contactLists) if (l.members?.includes(bId)) l.members = swap(l.members);
+  ws.contacts = ws.contacts.filter(c => c !== b);
+  ctOpen.delete(bId);
+  save(); render();
+  offerUndo(`Merged “${esc(was)}” into “${esc(ctName(a))}”.`, snapshot);
 }
 
 // the ⋯ or a click on a chip, the ⋯ on a Contacts view row, or a right-click

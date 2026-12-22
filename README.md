@@ -86,7 +86,7 @@ an hour. To update, run `git pull` and then `./install.sh` again.
 **Tasks**
 - Add with the + on any section; the new task opens straight in the task panel
 - Other views have a + too, and the new task gets what its place stands for: an Agenda lane its due, a Tags column its tag, a Sections block its board and section, a List heading its board; Focus adds tasks due today, and Table has a New task button. When the place doesn't name a board, the task goes on the board the filter picks, or else the one you last added a task to
-- Tasks are Markdown with a `# Title` first line, rendered on the cards; `- [ ]` checkboxes are subtasks, and two or more show as a `2/5` chip (green once all are done) and a green progress bar along the card
+- Tasks are Markdown with a `# Title` first line, rendered on the cards, tables included; `- [ ]` checkboxes are subtasks, and two or more show as a `2/5` chip (green once all are done) and a green progress bar along the card
 - A badge at the top right shows one number for what you got done today, tasks and subtasks together; click it to see which ones; it lights up on your best day of the week
 - Ticked subtasks leave the text: ticking a box (on a card or in the panel's preview) moves it to the task's done list, saved with the day it was ticked, so the editor only holds what is still open. A box ticked by typing `[x]` moves when the panel closes. A ticked one with open subtasks under it stays until they are done
 - The done list folds under a "✓ 7 done" line on the card and in the task panel. Unticking one puts it back at the end of the list it came from; in the panel one can also be deleted for good. The 2/5 chip, the bar, the done counter and search still count them
@@ -111,12 +111,13 @@ an hour. To update, run `git pull` and then `./install.sh` again.
 
 **Views**
 - Board, List, Table, Agenda, Focus, Tags, Sections, Graph, Activity, Links, Notes, Contacts and Templates, on the keys 1 to 9, 0, N, C and T. Each button shows its key, like Board (1); Settings can hide them
+- The top row of tabs is Tasks, Links, Notes, Contacts and Templates. The ways of looking at the tasks (Board to Activity) are a second row, shown only under Tasks, and Tasks opens the one you used last; the keys 1 to 9 still go straight to them
 - Drag a card onto another lane to change it: in Agenda its due, in Tags its tag, in Sections its section, in Focus onto Today (due today) or the tag block (adds the tag)
 - Each Agenda lane shows the days it covers under its name: Today “Fri 4 Dec”, Next week “Mon 7 – Sun 13 Dec”, Later “from Fri 1 Jan”
 - Activity: a year of squares, one per day, shaded by tasks and subtasks done; click a day to see what they were
 
 **Notes**
-- Things to keep that aren't something to do, in the Notes view: a title and Markdown text, with tags, links, files and contacts, and no done, due or deadline. They stay out of the task views and counts
+- Things to keep that aren't something to do, in the Notes view: a title and Markdown text, with tags, links, files and contacts, and no done, due or deadline. They stay out of the task views and counts. They pack into columns like Google Keep, and a note with a table or code too wide for one column takes as many columns as it needs. Drag notes to put them in any order (pinned ones stay on top); new notes go first. Columns, at the top, picks how many columns (Auto fits the width)
 - A note can be on a board or on none. New links and files on a note without a board go in the Links of the board you pick. Deleting a board keeps its notes, on no board, and a hibernating board hides them
 - Pinned notes come first, then the last edited. Search them, or filter by board and tag
 - Checkboxes in a note are only ticked: they stay in the text and don't count as subtasks
@@ -137,6 +138,7 @@ an hour. To update, run `git pull` and then `./install.sh` again.
 - New contact can add one person, or several at once by pasting (with the lists to put them all in); a list can also be filled by pasting rows from a spreadsheet, a CSV or an email's To line: the separator (tabs, semicolons, commas, `|`) is found by itself, and a preview shows which contacts are new before they're added
 - A header row is detected by itself. Its name (or first and last name), email and note columns are used, and every other column (phone, company, school…) is kept as a field on each contact. For someone already in your contacts, only missing fields are filled in
 - A contact's fields can be edited, and added by hand, in the contact editor. In the Contacts view a row shows the email and lists, and a Details button opens the note and fields (search opens it by itself when a field matches)
+- **Merge with another contact…**, in a contact's menu, joins two contacts that are the same person (ones that look alike are listed first). You pick one name, and tick each email, phone, address, note and other field to keep: tick both phones and the contact gets Phone and Phone 2. With two emails kept you choose the main one, and the other becomes Email 2. The kept contact takes the other's place on its tasks and notes, in templates and in lists, and Undo is offered
 - Add contacts or whole lists to a task with **+ contact** in its panel (where you can also add a new contact on the spot), or from the task's right-click menu › Add contact or list…
 - On a task, links and files sit on one row and contacts and lists on the row under it
 - Clicking (or right-clicking) a contact or list on a task opens its details with every option under them. A contact shows its email, note, fields and lists, each value with a copy button and web addresses as links; a list shows its members' names. The options: new email to them as To, CC or BCC (the task's title is the subject), new email from one of your email templates, copy the addresses, edit, or remove from the task. The task's own menu can email everyone on it

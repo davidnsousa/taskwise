@@ -1,5 +1,5 @@
 // A small Markdown renderer for note text: headings, paragraphs, lists
-// (nested, numbered, and "- [ ]" task lists), quotes, code, rules, links,
+// (nested, numbered, and "- [ ]" task lists), tables, quotes, code, rules, links,
 // **bold**, *italic*, ~~strike~~ and `code`. Everything is escaped first,
 // so a note can't inject HTML. Task boxes carry the source line they came
 // from (data-line), which MD.toggleTask flips.
@@ -28,6 +28,29 @@ const MD = (() => {
   }
 
   const indentOf = ws => ws.replace(/\t/g, "    ").length;
+
+  // ---- tables ----
+  // the cells of a "| a | b |" row; the outer pipes are optional, "\|" is a
+  // pipe in the text
+  const cells = l => l.trim().replace(/^\|/, "").replace(/(^|[^\\])\|$/, "$1").split(/(?<!\\)\|/).map(c => c.trim().replace(/\\\|/g, "|"));
+  // the column alignments when lines[i] is a table's header (the "|---|:-:|"
+  // row is under it, with as many columns), else null
+  function tableAt(lines, i) {
+    const rule = lines[i + 1];
+    if (rule == null || !lines[i].includes("|") || !/^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/.test(rule)) return null;
+    const cols = cells(rule);
+    if (cols.length !== cells(lines[i]).length) return null;
+    return cols.map(c => (/^:.*:$/.test(c) ? "center" : c.endsWith(":") ? "right" : c.startsWith(":") ? "left" : ""));
+  }
+  const BLOCK = /^\s*(```|#{1,6}\s|>|[-*+]\s|\d+[.)]\s)/;   // starts something else, so ends a table
+  const isRow = l => l != null && l.includes("|") && !BLOCK.test(l);
+  function tableHtml(head, rows, aligns) {
+    const row = (l, tag) => {
+      const c = cells(l);
+      return `<tr>${aligns.map((a, k) => `<${tag}${a ? ` style="text-align:${a}"` : ""}>${inline(c[k] || "")}</${tag}>`).join("")}</tr>`;
+    };
+    return `<div class="md-table"><table><thead>${row(head, "th")}</thead>${rows.length ? `<tbody>${rows.map(l => row(l, "td")).join("")}</tbody>` : ""}</table></div>`;
+  }
 
   function render(src, { tasks = false, offset = 0 } = {}) {
     const lines = String(src || "").replace(/\r/g, "").split("\n");
@@ -79,6 +102,13 @@ const MD = (() => {
         item("ul", indentOf(m[1]), inline(m[2]));
       } else if ((m = line.match(/^(\s*)(\d+)[.)]\s+(.*)$/))) {
         item("ol", indentOf(m[1]), inline(m[3]));
+      } else if ((m = tableAt(lines, i))) {
+        flushPara();
+        // indented under a list item it belongs to that item
+        while (lists.length && indentOf(line.match(/^\s*/)[0]) <= lists.at(-1).indent) out += `</li></${lists.pop().type}>`;
+        const rows = [];
+        for (i++; isRow(lines[i + 1]); i++) rows.push(lines[i + 1]);
+        out += tableHtml(line, rows, m);
       } else if (lists.length && !prevBlank) {
         out += `<br>${inline(line.trim())}`;   // a wrapped line of the item above
       } else {

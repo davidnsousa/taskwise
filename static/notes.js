@@ -28,7 +28,10 @@ const infosWithContact = id => ws.infoNotes.filter(x => infoAwake(x) && (x.conta
 const infoTag = t => t !== "done" && t !== WAITING;
 const linkText = x => (x.links || []).map(id => { const l = bookmark(id); return l ? `${l.b.title} ${l.b.url}` : ""; }).join(" ");
 const infoText = x => `${x.title} ${x.body} ${(x.tags || []).join(" ")} ${boardOf(x)?.name || ""} ${linkText(x)} ${contactText(x)}`.toLowerCase();
-const infoSorted = list => [...list].sort((a, b) => !!b.pinned - !!a.pinned || (b.updated || 0) - (a.updated || 0));
+// pinned first; then the order they were dragged into, with notes that have
+// none yet (new ones) at the top, newest first
+const infoSorted = list => [...list].sort((a, b) => !!b.pinned - !!a.pinned
+  || (a.order != null) - (b.order != null) || (a.order ?? 0) - (b.order ?? 0) || (b.updated || 0) - (a.updated || 0));
 const infoDot = x => `<span class="dot" style="background:${boardOf(x)?.color || "var(--faint)"}"></span>`;
 
 function makeInfo(preset = {}) {
@@ -115,7 +118,7 @@ document.getElementById("inTags").addEventListener("click", e => {
 
 function infoCard(x) {
   const b = boardOf(x), on = tasksWithInfo(x.id).length;
-  return `<div class="tpl-card in-card" data-info="${x.id}" tabindex="0">
+  return `<div class="tpl-card in-card ${x.pinned ? "pinned" : ""}" data-info="${x.id}" tabindex="0" draggable="true" title="Drag to move it">
     <div class="in-head"><div class="title">${esc(infoTitle(x))}</div>
       <button class="ghost icon in-pin ${x.pinned ? "on" : ""}" data-iact="pin" title="${x.pinned ? "Unpin" : "Pin to the top"}">${ICON.pin}</button>
       <button class="ghost icon" data-iact="menu" title="Note menu">${ICON.more}</button></div>
@@ -135,13 +138,107 @@ function renderInfos(main) {
   keepScroll(main, () => {
     main.innerHTML = `<div class="vwrap inv"><section class="tpl-block">
       <div class="ct-head">${ICON.note}<h2>Notes</h2><span class="n">${all.length}</span><span class="spacer"></span>
+        <label class="vopt" title="How many columns of notes (Auto fits as many as the width allows)">Columns
+          <select data-vopt="inCols">${["", 1, 2, 3, 4, 5, 6].map(v => `<option value="${v}" ${String(vopt("inCols", "")) === String(v) ? "selected" : ""}>${v || "Auto"}</option>`).join("")}</select></label>
         <button class="ghost" data-iact="new">${ICON.plusSm} New note</button></div>
-      ${shown.length ? `<div class="tpl-grid">${shown.map(infoCard).join("")}</div>`
+      ${shown.length ? `<div class="tpl-grid in-grid">${shown.map(infoCard).join("")}</div>`
         : all.length ? `<div class="lane-empty">No notes match.</div>`
         : `<div class="tpl-empty"><b>No notes yet.</b><div class="muted">Keep things here that aren't something to do. A note can have tags, links, files and contacts, sit on a board or on none, and be attached to tasks.</div></div>`}
     </section></div>`;
   });
+  packInfos(main.querySelector(".in-grid"));
 }
+
+// ---- Keep-style packing ----
+// The grid has short rows: each card spans as many as its height needs, so
+// the next card goes up under the shortest column instead of waiting for
+// the row to end. A note whose table or code is wider than a column spans
+// as many columns as it needs (all of them at most).
+const PACK_ROW = 4, PACK_GAP = 12;
+let packObs = null;
+function packInfos(grid) {
+  packObs?.disconnect();
+  if (!grid) return;
+  packObs = new ResizeObserver(() => packLayout(grid));
+  packObs.observe(grid);
+  for (const c of grid.children) packObs.observe(c);
+  packLayout(grid);
+}
+function packLayout(grid) {
+  if (!grid.isConnected) return;
+  // a chosen number of columns, fewer when the window is too narrow for them
+  const want = +vopt("inCols", "") || 0;
+  const fit = Math.max(1, Math.min(want, Math.floor((grid.clientWidth + PACK_GAP) / (180 + PACK_GAP))));
+  const tpl = want ? `repeat(${fit}, minmax(0, 1fr))` : "";
+  if (grid.style.gridTemplateColumns !== tpl) grid.style.gridTemplateColumns = tpl;
+  const tracks = getComputedStyle(grid).gridTemplateColumns.split(" ");
+  const cols = tracks.length, colW = parseFloat(tracks[0]) || 0;
+  const cards = [...grid.children];
+  // reads first, then writes, so the layout is worked out once
+  const spans = cards.map(c => {
+    const body = c.querySelector(".body.md");
+    if (!body || cols < 2) return 1;
+    let need = 0;
+    for (const t of body.querySelectorAll(".md-table table")) {
+      const w = t.style.width;
+      t.style.width = "max-content";
+      need = Math.max(need, t.offsetWidth);
+      t.style.width = w;
+    }
+    for (const code of body.querySelectorAll("pre > code")) {
+      const cs = getComputedStyle(code.parentElement);
+      need = Math.max(need, code.getBoundingClientRect().width + parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight));
+    }
+    if (!need) return 1;
+    const cardW = need + c.offsetWidth - body.clientWidth;   // plus the card's padding and border
+    return Math.max(1, Math.min(cols, Math.ceil((cardW + PACK_GAP) / (colW + PACK_GAP))));
+  });
+  cards.forEach((c, i) => { c.style.gridColumnEnd = spans[i] > 1 ? `span ${spans[i]}` : ""; });
+  const heights = cards.map(c => c.getBoundingClientRect().height);
+  cards.forEach((c, i) => { c.style.gridRowEnd = `span ${Math.ceil((heights[i] + PACK_GAP) / PACK_ROW)}`; });
+}
+// ---- dragging notes to put them in order ----
+// The dragged note moves among the others as it goes, as in Keep; dropping
+// keeps that order. Pinned notes stay among the pinned ones.
+let infoDrag = null;   // { el, grid }
+document.getElementById("main").addEventListener("dragstart", e => {
+  if (ui.view !== "notes" || e.target.closest?.(".lnk-wrap, .ct-wrap, .nt-wrap, a, button, input, select")) return;
+  const el = e.target.closest?.(".in-grid > .in-card");
+  if (!el) return;
+  infoDrag = { el, grid: el.parentElement };
+  e.dataTransfer.effectAllowed = "move";
+  e.dataTransfer.setData("text/plain", el.dataset.info);
+  requestAnimationFrame(() => el.classList.add("dragging"));   // the drag image is taken first
+});
+document.getElementById("main").addEventListener("dragover", e => {
+  if (!infoDrag) return;
+  e.preventDefault();
+  e.dataTransfer.dropEffect = "move";
+  const over = e.target.closest?.(".in-grid > .in-card");
+  const { el, grid } = infoDrag;
+  if (!over || over === el || over.parentElement !== grid || over.classList.contains("pinned") !== el.classList.contains("pinned")) return;
+  const cards = [...grid.children];
+  // moving forward: after the note it's over; back: before it
+  grid.insertBefore(el, cards.indexOf(el) < cards.indexOf(over) ? over.nextSibling : over);
+  packLayout(grid);
+});
+document.getElementById("main").addEventListener("drop", e => {
+  if (!infoDrag) return;
+  e.preventDefault();
+  // the shown notes take the places they had in the whole order, in their new order
+  const shown = [...infoDrag.grid.children].map(c => info(c.dataset.info)).filter(Boolean);
+  const all = infoSorted(ws.infoNotes), slots = new Set(shown);
+  let k = 0;
+  all.map(x => (slots.has(x) ? shown[k++] : x)).forEach((x, i) => { x.order = i; });
+  infoDrag = null;
+  save(); renderMain();
+});
+document.getElementById("main").addEventListener("dragend", () => {
+  if (!infoDrag) return;
+  infoDrag = null;   // let go somewhere else: back as it was
+  renderMain();
+});
+
 // a new note takes what the filters show, so it doesn't vanish from them
 function newInfo() {
   const x = makeInfo({ boardId: boardById(infoFilter.board)?.id || null, tags: Object.keys(infoFilter.tags).filter(t => infoFilter.tags[t] === 1) });

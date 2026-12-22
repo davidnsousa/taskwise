@@ -1,11 +1,10 @@
-// What the AI chat in the app (chat.js) and in the popup of taskwise --add
-// (add.js) share: one line per thing Claude did, a conversation as HTML, and
-// a turn of it, sent to /api/chat and read as it's written.
+// What the AI chat (chat.js) is built on: one line per thing Claude did, a
+// conversation as HTML, and a turn of it, sent to /api/chat and read as it's written.
 "use strict";
 
 const CHAT_SPARK = '<svg class="ic" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/></svg>';
 const AI_KIND_NAME = { task: "task", note: "note", template: "task template", mail: "email template", contact: "contact",
-  list: "contact list", link: "link", board: "board", section: "section", tag: "tag" };
+  list: "contact list", link: "link", board: "board", section: "section", tag: "tag", selection: "selected text" };
 
 // one line for a tool Claude used: what it did, from its result when there is one
 function toolLine(name, input, result) {
@@ -41,7 +40,7 @@ function toolLine(name, input, result) {
 }
 
 const chatItemsHtml = items => items.map(it => {
-  if (it.k === "user") return (it.about ? `<div class="chat-about-line" data-about="${it.about.kind}:${esc(it.about.id)}" title="Open it">${CHAT_SPARK}About the ${AI_KIND_NAME[it.about.kind] || it.about.kind} <b>${esc(it.about.label)}</b></div>` : "")
+  if (it.k === "user") return (it.about ? `<div class="chat-about-line"${it.about.id ? ` data-about="${it.about.kind}:${esc(it.about.id)}" title="Open it"` : ""}>${CHAT_SPARK}About the ${AI_KIND_NAME[it.about.kind] || it.about.kind} <b>${esc(it.about.label)}</b></div>` : "")
     + `<div class="chat-msg user">${esc(it.text)}</div>`;
   if (it.k === "ai") return `<div class="chat-msg ai md">${MD.render(it.text)}</div>`;
   if (it.k === "error") return `<div class="chat-msg err">${esc(it.text)}</div>`;

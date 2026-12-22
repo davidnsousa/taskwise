@@ -454,6 +454,7 @@ function openInfo(x, { panel = null, fresh = false, back = null } = {}) {
   o._close = () => { leave(); back?.(); };
   $("#iClose", o).onclick = o._close;
   $("#iDelete", o).onclick = () => { closeModal(); deleteInfo(x); };
+  $("#iTask", o).hidden = fresh;   // a new note doesn't need turning into a task yet
   $("#iTask", o).onclick = e => {
     // the board menu, if it asks, opens where the button was
     const r = e.currentTarget.getBoundingClientRect();

@@ -46,24 +46,27 @@ the app menu or with the commands below.
 ## Add from any app
 
 `taskwise --add` opens a small window with the text selected in whatever app you
-are in, to add as a task, a note, contacts or a link. Bind it to a key in your
-window manager; the window is a dialog, which tiling ones float by themselves. In
-pytwm, for example, in the keys of `pref.py`:
+are in, to add as a task, a note, contacts or a link, or to ask the AI chat about.
+Bind it to a key in your window manager; the window is a dialog, which tiling ones
+float by themselves. In pytwm, for example, in the keys of `pref.py`:
 
 ```python
 "super+t": ["taskwise", "--add"],
 ```
 
-- What the text is likely to be is guessed: an address alone is a link, a list of emails is contacts, anything else a task with the first line as its title. The tabs change it
-- Pick the profile, board, section, due and tags; it remembers where the last one went. Enter adds it (Ctrl+Enter from the text), Esc closes
-- The rest of what the app has is there too: for a task a template, deadline, repeat, links and files, contacts, notes, what it depends on or waits for; for a note links, contacts, tasks to attach it to and the pin; for contacts a note, fields and lists; for a link its folder, or files picked from disk
-- **Ask AI** gives the text to Claude with what you ask ("make a task with subtasks, due friday", "add these people to my contacts"), like the app's AI chat. The text is sent to Claude only when you ask something
+- The window is the app itself, showing only Add: tabs for Task, Note, Contact, Link and Ask AI over the app's own editor for each, filled in with the text. What it likely is picks the tab: an address alone is a link, a list of emails is contacts, anything else a task with the first line as its title
+- It's added as you type, as in the app: with no text selected nothing is kept until you type something, and switching tabs drops what the tab you left made. Closing the editor (Close, or Esc) closes the window, which is the size of the editor in the app and grows with the text
+- A task goes to the board the app would pick (the board filter, or where the last task went), and its editor's “board › section” moves it; contacts that are several, or have more columns, go through the contact editor's paste box. **Ask AI** attaches the text to the chat, and sends it to Claude only when you ask something
+- It opens on the profile the app was last on, and leaves the app's view and filters as they were
 - With nothing selected it opens empty. `taskwise --add some text` uses that text
 - taskwise needn't be open. To read the selection it presses Ctrl+C in the app and puts your clipboard back; in terminals and code editors it takes the last text selected with the mouse. On Wayland it needs `wl-clipboard`
 
+The **Add** button at the top of the app (or **+**) is the same thing inside the
+app, empty and on the profile you're in. New boards are made from the sidebar, a
+group's menu or the empty board view.
+
 The window uses GTK and WebKit, which the installer adds. Links in it open in your
-browser. Its storage, which remembers where the last thing went, is in
-`~/.local/share/taskwise/popup`.
+browser.
 
 ## Update
 

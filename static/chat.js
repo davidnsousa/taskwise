@@ -31,6 +31,7 @@ const CHAT_EXAMPLES = [
 // that thing attached, and a few questions that fit it
 const AI_SUGGEST = {
   task: ["Break it into subtasks", "What's left to do, and what's blocking it?", "Draft an email to its contacts about it", "Make a note summarizing it"],
+  selection: ["Make a task with subtasks from it", "Save the key points as a note", "Add the people in it to my contacts", "Do I already have something about this?"],
   note: ["Turn it into a task with subtasks", "Summarize it in a few lines", "Which tasks is it relevant to?"],
   template: ["Improve the subtasks", "Start a task from it due next Friday", "Add the links and contacts it usually needs"],
   mail: ["Make it shorter and friendlier", "Write it in English too, as a new template", "Which placeholders does it need?"],
@@ -172,13 +173,14 @@ async function sendChat(text) {
   const about = chat.about;
   chat.about = null;
   paintAbout();
-  chat.items.push(about ? { k: "user", text, about } : { k: "user", text });
+  // selected text is sent, but only its start is kept in the conversation
+  chat.items.push(about ? { k: "user", text, about: { kind: about.kind, id: about.id, label: about.label } } : { k: "user", text });
   chat.busy = true;
   chatTurnStep = false;
   paintChat();
   await flush();   // so Claude reads the board as it is here
   chat.abort = new AbortController();
-  await chatTurn(chat, { message: text, about: about && { kind: about.kind, id: about.id } }, { paint: paintChat, changed: chatReload });
+  await chatTurn(chat, { message: text, about: about && (about.kind === "selection" ? { kind: "selection", text: about.text } : { kind: about.kind, id: about.id }) }, { paint: paintChat, changed: chatReload });
   chat.busy = false; chat.abort = null;
   chatKeep();
   paintChat();

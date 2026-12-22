@@ -35,7 +35,7 @@
       <button data-view="activity" data-key="9" title="Activity: what got done each day, over the year (9)">Activity</button>
     </div>
   </div>
-  <button id="addBoardBtn" class="primary"><svg class="ic" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg> New board</button>
+  <button id="addBtn" class="primary" title="Add a task, a note, contacts or a link, or ask AI (+)"><svg class="ic" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg> Add</button>
   <div class="spacer"></div>
   <span id="updateNotice" hidden>update available: git pull and run install.sh</span>
   <span id="status"></span>
@@ -104,6 +104,7 @@
   <main id="main"></main>
   <aside id="chat" hidden></aside>
 </div>
+<div id="addBar" hidden></div>
 <div id="toast"></div>
 <script src="/static/due.js"></script>
 <script src="/static/repeat.js"></script>
@@ -119,5 +120,6 @@
 <script src="/static/chat-core.js"></script>
 <script src="/static/chat.js"></script>
 <script src="/static/profiles.js"></script>
+<script src="/static/add.js"></script>
 </body>
 </html>

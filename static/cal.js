@@ -1,5 +1,5 @@
-// The month to pick a day from, and the quick choices for a due and a repeat, for
-// the app and the popup of taskwise --add. Needs esc and ICON.chevron from the page.
+// The month to pick a day from, and the quick choices for a due and a repeat.
+// Needs esc and ICON.chevron from the page.
 "use strict";
 
 const dayKey = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;

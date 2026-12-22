@@ -431,8 +431,8 @@ def api_profile_boards(pid: str):
 
 
 # ---------- adding from the selected text (taskwise --add) ----------
-# capture.py leaves the text here and opens /add?c=<token> (add.html), which
-# asks for it. Kept in memory only, the last few.
+# capture.py leaves the text here and opens /add?c=<token> (the app in popup
+# mode, add.js), which asks for it. Kept in memory only, the last few.
 
 _captures: dict = {}
 
@@ -453,22 +453,16 @@ def api_captured(token: str):
 
 
 @app.get("/add")
-def add_page():
-    page = "setup.html" if data_dir() is None else "add.html"
-    return FileResponse(STATIC_DIR / page, headers={"Cache-Control": "no-cache"})
-
-
-@app.post("/api/add")
-async def api_add(request: Request):
-    """Add one thing to the board as it is on disk, as the AI chat's tools do."""
-    if not _from_app(request):
-        return JSONResponse({"error": "forbidden"}, status_code=403)
-    payload = await request.json()
-    assistant = _assistant()
-    try:
-        return assistant.add_item(payload.get("kind"), payload)
-    except (assistant.ToolError, ValueError, OSError) as e:
-        return JSONResponse({"error": str(e)}, status_code=400)
+def add_page(profile: str = "", c: str = ""):
+    """The popup of taskwise --add: the app itself, showing only Add (add.js)."""
+    if data_dir() is None:
+        return FileResponse(STATIC_DIR / "setup.html", headers={"Cache-Control": "no-cache"})
+    # on the profile the app was last on, as / does
+    if len(profiles()) > 1 and profile_named(profile) is None:
+        last = str(read_json(SETTINGS_PATH, {}).get("profile") or "")
+        pid = last if profile_named(last) else MAIN_PROFILE
+        return RedirectResponse(f"/add?profile={pid}&c={c}", headers={"Cache-Control": "no-store"})
+    return FileResponse(STATIC_DIR / "index.html", headers={"Cache-Control": "no-cache"})
 
 
 _last_transfer = None   # {token, files: [(path, bytes before or None, rev after)]}, for its Undo

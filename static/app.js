@@ -61,6 +61,9 @@ let ui = structuredClone(DEFAULT_UI);
 
 // the profile this page shows (profiles.js), said on every request
 const PROFILE = new URLSearchParams(location.search).get("profile") || "main";
+// /add: the popup of taskwise --add, a small window showing only Add (add.js)
+const POPUP = location.pathname === "/add";
+document.body.classList.toggle("popup", POPUP);
 const forProfile = url => `${url}${url.includes("?") ? "&" : "?"}profile=${encodeURIComponent(PROFILE)}`;
 
 // ---------- server ----------
@@ -208,6 +211,7 @@ function setStatus(text, err = false) {
 
 let settingsTimer = null;
 function saveSettings() {
+  if (POPUP) return;   // the popup leaves the app's view and filters as they are
   const mine = { view: ui.view, q: ui.q, tags: ui.tags, due: ui.due, board: ui.board, section: ui.section, sort: ui.sort, order: ui.order, showDone: ui.showDone, vopt: ui.vopt };
   if (PROFILE === "main") settings.ui = mine; else (settings.uis ||= {})[PROFILE] = mine;   // each profile keeps its own view and filters
   clearTimeout(settingsTimer);
@@ -601,12 +605,15 @@ document.addEventListener("click", e => {
 
 // the desktop's file dialog, shown by the server; returns full paths ([] if cancelled)
 async function pickPaths(kind, multiple) {
+  const host = POPUP && window.webkit?.messageHandlers?.taskwise;
+  host?.postMessage("below");   // so the dialog isn't under the popup's window
   try {
     const res = await fetch(`/api/pick?kind=${kind}&multiple=${multiple ? "true" : "false"}`, { method: "POST" });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) { toast(esc(data.error || "Couldn't show the file dialog."), 8000); return []; }
     return data.paths.map(p => ({ url: fileUrl(p, kind === "folder"), title: p.replace(/\/+$/, "").split("/").pop() || p }));
   } catch { toast("Taskwise isn't running."); return []; }
+  finally { if (host) host.postMessage("above"); }
 }
 
 // ---------- render ----------
@@ -1700,7 +1707,6 @@ function addBoard(groupId) {
   h2?.scrollIntoView({ inline: "nearest", block: "nearest", behavior: "smooth" });
   if (h2) renameInline(h2, b);
 }
-$("#addBoardBtn").onclick = () => addBoard();
 
 function addSection(b) {
   const s = { id: uid(), name: "New section" };
@@ -3202,7 +3208,10 @@ setInterval(() => { if (Due.todayIso() !== lastDay) { lastDay = Due.todayIso(); 
   if (settings.profile !== PROFILE && (settings.profile || PROFILE !== "main")) { settings.profile = PROFILE; saveSettings(); }   // the one to open next time
   api("GET", "/api/config").then(r => { HOME = r.data.home || ""; });
   await loadBoard();
-  // ?open=task:<id>: from the popup of taskwise --add, to show what it made
+  // /add: the popup of taskwise --add (add.js, which comes after this script)
+  if (document.readyState === "loading") await new Promise(r => document.addEventListener("DOMContentLoaded", r, { once: true }));
+  startAdd();
+  // ?open=<kind>:<id>: a link that opens one thing
   const open = new URLSearchParams(location.search).get("open");
   if (open) {
     history.replaceState(null, "", location.search.includes("profile=") ? `/?profile=${PROFILE}` : "/");

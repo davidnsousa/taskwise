@@ -1,5 +1,5 @@
-// Reading contacts from pasted or selected text, for the app (contacts.js) and
-// the popup of taskwise --add (add.js).
+// Reading contacts from pasted or selected text: the contacts' paste box
+// (contacts.js) and the text taskwise --add brings (add.js).
 "use strict";
 
 // Reads rows copied from a spreadsheet (tabs), a CSV (commas or semicolons,

@@ -1448,3 +1448,24 @@ button.chat-ex { height: auto; min-height: 30px; padding: 5px 10px; text-align: 
 .chat-about-line:hover { color: var(--text); }
 .chat-about-line .ic { width: 13px; height: 13px; flex: none; }
 .menu button[data-m="ai"] .ic, .read-ai .ic { color: var(--accent, currentColor); }
+
+/* Add (add.js): the tabs above the app's editor for what's being added */
+#addBar { position: fixed; z-index: 60; top: max(8px, calc(7vh - 46px)); left: 50%; transform: translateX(-50%);
+  padding: 4px; border-radius: 12px; background: var(--surface); border: 1px solid var(--border); box-shadow: var(--shadow); }
+#addBar[hidden] { display: none; }
+/* the popup of taskwise --add: the app at /add showing only Add */
+body.popup > header, body.popup > #filters, body.popup > #ctFilters, body.popup > #inFilters,
+body.popup #sidebar, body.popup #main, body.popup #conflict:not(.show) { display: none !important; }
+body.popup #addBar { top: 0; left: 0; right: 0; transform: none; border-radius: 0; border-width: 0 0 1px; box-shadow: none; padding: 10px 14px; }
+body.popup #addBar .seg { display: flex; }
+body.popup #addBar .seg button { flex: 1; }
+body.popup .overlay { top: 51px; padding: 0; background: var(--surface); backdrop-filter: none; align-items: flex-start; animation: none; }
+body.popup .overlay > .modal { border: 0; border-radius: 0; box-shadow: none; animation: none; }
+/* for a moment, to measure the width the editor takes when it has room (add.js) */
+body.popup.fit-measure .overlay { right: auto; width: 3000px; justify-content: flex-start; }
+body.popup.fit-measure .overlay > .modal { flex: none; }
+body.popup .workspace { position: fixed; inset: 51px 0 0 0; }
+body.popup #chat { position: fixed; inset: 51px 0 0 0; width: auto; border-left: 0; box-shadow: none; z-index: 1; }
+
+/* a footer button the editor hides (Edit while editing) */
+.modal .foot button[hidden] { display: none; }

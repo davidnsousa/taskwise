@@ -199,7 +199,7 @@ def show_window(url):
         return False
     Gdk.set_program_class("Taskwise-add")
 
-    # its own storage, where the page keeps the last profile and board
+    # its own storage, apart from the browser's
     storage = WebKit2.WebsiteDataManager(base_data_directory=os.path.join(GLib.get_user_data_dir(), "taskwise", "popup"),
                                          base_cache_directory=os.path.join(GLib.get_user_cache_dir(), "taskwise", "popup"))
     storage.set_network_proxy_settings(WebKit2.NetworkProxyMode.NO_PROXY, None)   # it's this machine
@@ -215,7 +215,8 @@ def show_window(url):
     win.set_position(Gtk.WindowPosition.CENTER)
     win.set_icon_name("taskwise")
     screen = Gdk.Display.get_default().get_primary_monitor() or Gdk.Display.get_default().get_monitor(0)
-    win.set_default_size(600, min(840, screen.get_workarea().height - 60))
+    win.set_default_size(660, min(560, screen.get_workarea().height - 60))   # until the page says (add.js)
+    sized = [False]
     win.add(view)
     win.connect("destroy", Gtk.main_quit)
 
@@ -224,8 +225,20 @@ def show_window(url):
                          stderr=subprocess.DEVNULL, start_new_session=True)
 
     def on_message(_bridge, result):
-        # the page asks to close, or to show something in the app (add.js)
+        # the page asks to close (add.js), or to keep a file dialog above it (app.js)
         message = result.get_js_value().to_string()
+        if message.startswith("size "):   # the editor's size: the window takes it, within the screen
+            try:
+                w, h = (int(float(v)) for v in message.split()[1:3])
+            except ValueError:
+                return
+            area = ((win.get_window() and Gdk.Display.get_default().get_monitor_at_window(win.get_window())) or screen).get_workarea()
+            w, h = max(320, min(w, area.width - 40)), max(200, min(h, area.height - 60))
+            win.resize(w, h)
+            if not sized[0]:   # the first time, centred where it now opens
+                sized[0] = True
+                win.move(area.x + (area.width - w) // 2, area.y + (area.height - h) // 2)
+            return
         if message == "close":
             win.destroy()
         elif message in ("below", "above"):   # a file dialog must not open under us

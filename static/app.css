@@ -249,6 +249,7 @@ main { flex: 1; min-width: 0; overflow-y: auto; overflow-x: hidden; }
 .group-cols:empty { display: none; }
 .tray { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 0 0 12px; }
 .tray:empty { display: none; }
+.tray.last { padding: 12px 0 0; }
 .tray .fold-chip {
   height: 28px; background: var(--col); border: 1px solid color-mix(in srgb, var(--pc) 30%, var(--border)); border-radius: 8px;
   padding: 0 10px 0 9px; font-size: calc(12.5px * var(--ui-scale)); font-weight: 550; color: var(--text); gap: 7px; box-shadow: var(--shadow-sm);
@@ -1387,6 +1388,23 @@ body:not(.view-keys) .vkey { display: none; }
 #inFilters .vopt { white-space: nowrap; }
 #inFilters .vopt select { width: auto; margin-left: 4px; }
 .in-grid > .in-card .body, .in-list > .in-card .body { max-height: none; overflow: visible; }   /* notes show in full; templates stay clipped */
+/* a script in a note: its state and Run, the code, what it printed */
+.scr { border: 1px solid var(--border); border-radius: 10px; margin: 0 0 0.6em; overflow: hidden; cursor: default; }
+.scr-head { display: flex; align-items: center; gap: 8px; padding: 5px 6px 5px 10px; background: var(--chip); font-size: calc(12px * var(--ui-scale)); color: var(--muted); }
+.scr-head .scr-lang { font-weight: 600; color: var(--text); }
+.scr-head .spacer { flex: 1; }
+.scr-head { flex-wrap: wrap; }
+.scr-rep { display: inline-flex; align-items: center; gap: 4px; padding: 1px 7px; border-radius: 6px; white-space: nowrap; color: var(--accent); background: color-mix(in srgb, var(--accent) 13%, transparent); }
+.scr-rep.off { color: var(--faint); background: none; text-decoration: line-through; }
+.scr button { height: 24px; padding: 0 10px; font-size: calc(12px * var(--ui-scale)); flex-shrink: 0; }
+.scr.failed .scr-state b { color: var(--danger); font-weight: 600; }
+.scr details { padding: 6px 10px 0; font-size: calc(12px * var(--ui-scale)); }
+.scr summary { cursor: pointer; color: var(--muted); margin-bottom: 6px; }
+.scr-ask, .scr-out { padding: 8px 10px; }
+.scr-ask { background: var(--warn-bg); }
+.scr-ask pre { margin: 8px 0; max-height: 320px; }
+.scr-acts { display: flex; gap: 8px; }
+.md .scr-out > :last-child { margin-bottom: 0; }
 .in-head { display: flex; align-items: flex-start; gap: 2px; }
 .in-head .title { flex: 1; min-width: 0; }
 .in-head button { width: 24px; height: 24px; padding: 0; flex-shrink: 0; color: var(--faint); opacity: 0; transition: opacity 0.12s; }

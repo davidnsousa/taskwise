@@ -86,6 +86,7 @@ an hour. To update, run `git pull` and then `./install.sh` again.
 - Groups, boards and sections, with drag and drop
 - Click the name of a group, board or section to rename it. The button at the end of each header collapses it
 - New group, at the top, adds a group before the others
+- What has something on it comes first in every tab: groups, boards, sections, contact lists and kinds of template with nothing in them go below the others. Within each part they keep your own order
 - Collapse or hibernate groups and boards
 - Empty boards and groups collapse by themselves: in Tasks the ones without tasks or links, in Notes the ones without notes. Click one to open it; if you add nothing, it collapses again when you open another or go to another view. A task, note, link or section can be dropped straight on a collapsed board
 
@@ -134,6 +135,14 @@ an hour. To update, run `git pull` and then `./install.sh` again.
 - Make a task, in a note, starts a task with the note's text, tags, links and contacts. The note stays, attached to the new task
 - Contacts and the Links view show the notes a contact or link is on, next to the tasks
 
+**Scripts in notes**
+- A code block that starts with ```` ```bash run ````, ```` ```python run ```` or ```` ```js run ```` is a script: it gets a Run button, and what it prints shows under it as Markdown (lists, tables, links). On the board the card shows the output and leaves the code out. **+ script**, in an open note, adds an empty one, or ask the AI to write it
+- It runs on your computer as you, in your home folder, using the bash, python3 or node installed there. `run plain` shows the output as it is, for things in columns; `run timeout=300` gives it more than the usual 60 seconds (1800 at most). Output stops at 50,000 characters
+- `run every=1h` repeats a script (`15m`, `1h`, `1d`...) while taskwise is open on its profile, starting after you run it once. A run that came due while taskwise was closed happens once when you open it. The script shows when it runs next, and Pause stops it. With several tabs open only the one you used last runs them
+- The last output is saved with the note, with when and on which computer it ran
+- A script can use `sudo`: a window of your desktop (zenity or kdialog) shows the command and asks for your password, which goes straight to sudo. Taskwise never sees or keeps it. A repeated run never opens that window: it stops and waits for you to press Run. What runs as root can't be stopped with Stop
+- A script can do anything you can, so a new or changed one, or one newly set to repeat, is shown to you first and runs only after you OK it, once on each computer. The AI can write scripts but can't run or approve them. Stop ends a script, and so does closing the page
+
 **Links**
 - Web links and local files on each board, in nested folders. Add, rename and delete them from a board's Links fold-out or from the Links view: the + on a board or folder adds a link, local files or a folder there, a folder's ⋯ renames or deletes it (double-click its name to rename it too), and a link's ⋯ edits or deletes it
 - Add a link or file to a task from its right-click menu › Add link or file…, which opens the task's Links panel (pick a board link, paste a new address, or add files or a folder)
@@ -162,7 +171,7 @@ an hour. To update, run `git pull` and then `./install.sh` again.
 ## Network use
 
 taskwise runs locally. It contacts the sites in your Links to get their icons, and
-GitHub for the update check. The AI chat, when you use it, sends your messages and
+GitHub for the update check. Scripts you run from notes can contact anything. The AI chat, when you use it, sends your messages and
 what Claude reads from your boards to Anthropic through Claude Code.
 
 ## Where data lives
@@ -172,6 +181,8 @@ what Claude reads from your boards to Anthropic through Claude Code.
 - `<your folder>/board-<id>.json`: the same for each other profile, and
   `profiles.json`: the profiles' names and colours
 - `~/.config/taskwise/config.json`: which folder you chose
+- `~/.config/taskwise/scripts.json`: which scripts you OK'd on this computer (their
+  hashes)
 - `~/.config/taskwise/settings.json`: theme, text size, last view and filters
 - `~/.cache/taskwise/favicons/`: link icons
 - `~/.claude/projects/`: the AI chat's conversations, kept by Claude Code

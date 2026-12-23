@@ -139,7 +139,7 @@ function infoCard(x, { showBoard = true } = {}) {
     <div class="in-head"><div class="title">${esc(infoTitle(x))}</div>
       <button class="ghost icon in-pin ${x.pinned ? "on" : ""}" data-iact="pin" title="${x.pinned ? "Unpin" : "Pin to the top"}">${ICON.pin}</button>
       <button class="ghost icon" data-iact="menu" title="Note menu">${ICON.more}</button></div>
-    ${(x.body || "").trim() ? `<div class="body md">${MD.render(x.body, { tasks: true })}</div>` : ""}
+    ${(x.body || "").trim() ? `<div class="body md">${noteMd(x, true)}</div>` : ""}
     ${(x.tags || []).length ? `<div class="meta">${tagPills(x)}</div>` : ""}
     ${attachRow(x)}
     <div class="in-foot">${b && showBoard ? `<span class="in-board">${infoDot(x)}${esc(b.name)}</span>` : ""}${on ? `<span class="nlinks" title="Attached to ${on} task${on === 1 ? "" : "s"}">${ICON.tasks}${on}</span>` : ""}
@@ -171,7 +171,7 @@ function infoColumn(b, all, shown, alone) {
 function infoBoardsHtml(all, shown) {
   const only = boardById(infoFilter.board) || null;
   const loose = only ? [] : shown.filter(x => !x.boardId);
-  const groups = infoFilter.board === "none" ? [] : only ? [group(only.groupId)] : ws.groups.filter(g => !g.hibernated);
+  const groups = infoFilter.board === "none" ? [] : only ? [group(only.groupId)] : placed(ws.groups.filter(g => !g.hibernated));
   const folded = isFolded("inLoose") && !infoFilter.board;
   return `<div class="canvas ${only ? "in-only" : ""}">
     ${infoFilter.board || !ws.boards.length ? "" : addGroupBtn}
@@ -491,7 +491,8 @@ function openInfo(x, { panel = null, fresh = false, back = null } = {}) {
   };
   const renderMeta = () => {
     $("#iMeta", o).innerHTML = x.tags.map(t => `<button class="pill ne-chip" data-open="tags" style="--tc:${tagInfo(t).color}">${esc(t)}${tagX(t)}</button>`).join("")
-      + `<button class="ne-add" data-open="tags">${ICON.plusSm} tag</button><button class="ne-add" data-open="links">${ICON.plusSm} link</button><button class="ne-add" data-open="contacts">${ICON.plusSm} contact</button>`;
+      + `<button class="ne-add" data-open="tags">${ICON.plusSm} tag</button><button class="ne-add" data-open="links">${ICON.plusSm} link</button><button class="ne-add" data-open="contacts">${ICON.plusSm} contact</button>`
+      + `<button class="ne-add" data-add-script title="A script that runs on this computer, with its output shown in the note">${ICON.plusSm} script</button>`;
     $$("[data-open]", $("#iMeta", o)).forEach(b => b.classList.toggle("on", b.dataset.open === open));
   };
   const renderTags = () => {
@@ -513,7 +514,7 @@ function openInfo(x, { panel = null, fresh = false, back = null } = {}) {
 
   // the text, first line the title, and its preview
   const view = $("#iView", o), src = $("#iSrc", o);
-  const renderView = () => { view.innerHTML = `<h1 class="nv-title">${esc(infoTitle(x))}</h1>${MD.render(x.body, { tasks: true })}`; };
+  const renderView = () => { view.innerHTML = `<h1 class="nv-title">${esc(infoTitle(x))}</h1>${noteMd(x)}`; };
   const fit = () => { src.style.height = "auto"; src.style.height = `${src.scrollHeight + 2}px`; };
   src.value = noteSource(x);
   requestAnimationFrame(fit);
@@ -569,7 +570,16 @@ function openInfo(x, { panel = null, fresh = false, back = null } = {}) {
     $("#nNewTag", o).focus();
   });
 
+  // a block for a script, at the end, with the cursor in it
+  const addScript = () => {
+    const text = src.value.trimEnd(), start = "\n\n```bash run\n";
+    src.value = `${text}${start}\n\`\`\`\n`;
+    src.focus();
+    src.setSelectionRange(text.length + start.length, text.length + start.length);
+    src.oninput();
+  };
   o.addEventListener("click", e => {
+    if (e.target.closest("[data-add-script]")) { addScript(); return; }
     const un = e.target.closest("[data-untag]"), off = e.target.closest("[data-unnote]"), go = e.target.closest("[data-goto]"), b = e.target.closest("[data-open]");
     if (un) setTags(x.tags.filter(t => t !== un.dataset.untag));
     else if (off) { const n = note(off.dataset.unnote); if (n) { detachInfo(n, x.id); n.updated = nowSec(); save(); renderTasks(); } }

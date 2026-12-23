@@ -27,7 +27,7 @@ LAUNCHER="$INSTALL_DIR/$COMMAND_NAME"
 APP_FILE="main.py"
 REQ_FILE="requirements.txt"
 # everything else copied to $INSTALL_DIR besides $APP_FILE and $REQ_FILE (files or dirs)
-EXTRA_FILES=(static assistant.py transfer.py capture.py)
+EXTRA_FILES=(static assistant.py transfer.py capture.py askpass.sh)
 DESKTOP_FILE="/usr/local/share/applications/$COMMAND_NAME.desktop"
 ICON_FILE="/usr/local/share/icons/hicolor/scalable/apps/$COMMAND_NAME.svg"
 MENU_ENTRY=yes   # yes: install an app-menu entry, no: command only

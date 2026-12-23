@@ -236,18 +236,19 @@ function renderTags(main) {
   const shown = ws.notes.filter(matches).sort(byPlace);
   const open = shown.filter(n => !isDone(n));
   const filtered = filtersActive();
-  const cols = [];
+  const lanes = [];   // [its tasks, the lane]; Done stays last
   for (const t of ws.tags) {
     if (t.name === "done" || ui.tags[t.name] === -1) continue;
     const list = open.filter(n => (n.tags || []).includes(t.name));
     if (!list.length && filtered) continue;
-    cols.push(laneHtml({ key: "t:" + t.name, title: "#" + t.name, color: t.color, notes: list,
+    lanes.push([list, laneHtml({ key: "t:" + t.name, title: "#" + t.name, color: t.color, notes: list,
       drop: `Drop here to tag it #${t.name} (moves it from the column it came from; hold Ctrl to keep that tag too)`, hint: "No open tasks with this tag",
-      extra: addBtn(newTaskTitle(` tagged #${t.name}`), `data-tag="${esc(t.name)}"`) }));
+      extra: addBtn(newTaskTitle(` tagged #${t.name}`), `data-tag="${esc(t.name)}"`) })]);
   }
   const untagged = open.filter(n => !(n.tags || []).some(x => x !== "done"));
-  cols.push(laneHtml({ key: "none", title: "No tag", color: "var(--border-strong)", notes: untagged, drop: "Drop here to remove its tags", hint: "Every open task has a tag",
-    extra: addBtn(newTaskTitle(" with no tag")) }));
+  lanes.push([untagged, laneHtml({ key: "none", title: "No tag", color: "var(--border-strong)", notes: untagged, drop: "Drop here to remove its tags", hint: "Every open task has a tag",
+    extra: addBtn(newTaskTitle(" with no tag")) })]);
+  const cols = fullFirst(lanes, l => l[0].length).map(l => l[1]);
   if (ui.showDone) {
     const done = shown.filter(isDone);
     cols.push(laneHtml({ key: "done", title: "Done", color: "var(--ok)", notes: done, drop: "Drop here to mark it done (urgent and waiting tags are removed)",
@@ -296,13 +297,13 @@ function renderSections(main) {
   if (noBoardsYet()) { main.innerHTML = noBoardsMsg(); return; }
   const shown = ws.notes.filter(matches).sort(byPlace);
   const filtered = filtersActive();
-  const lanes = sectionColumns().map(c => {
+  const lanes = fullFirst(sectionColumns(), c => shown.some(n => sectionKey(sectionName(n)) === c.key)).map(c => {
     if (ui.section && ui.section !== c.key) return "";
     const notes = shown.filter(n => sectionKey(sectionName(n)) === c.key);
     // General is on every board: only list the boards that have notes there
     const boards = c.boards.filter(b => notes.some(n => n.boardId === b.id) || (c.key !== "general" && !filtered));
     if (!notes.length && (filtered || c.key === "general")) return "";
-    const body = boards.map(b => {
+    const body = fullFirst(boards, b => notes.some(n => n.boardId === b.id)).map(b => {
       const list = notes.filter(n => n.boardId === b.id);
       const fk = `sections:${c.key}:${b.id}`;
       const folded = isFolded(fk);
@@ -390,7 +391,7 @@ function renderBookmarks(main) {
     for (const x of (b.bookmarks || []).filter(x => (x.folderId || null) === parentId)) html += bmRow(b, x, depth);
     return html;
   };
-  const blocks = boards.map(b => {
+  const blocks = fullFirst(boards, b => (b.bookmarks || []).length || bmFolders(b).length).map(b => {
     const inner = tree(b, null, 0);
     if (!inner && !showEmpty) return "";
     const fk = "bmb:" + b.id, folded = isFolded(fk);
@@ -418,7 +419,7 @@ function renderList(main) {
   if (noBoardsYet()) { main.innerHTML = noBoardsMsg(); return; }
   const shown = ws.notes.filter(matches).sort(byPlace);
   const boards = ws.boards.filter(b => !asleep(b)).sort((a, b) => boardRank(a) - boardRank(b));
-  const blocks = boards.map(b => {
+  const blocks = fullFirst(boards, b => shown.some(n => n.boardId === b.id)).map(b => {
     const list = shown.filter(n => n.boardId === b.id);
     if (!list.length && (filtersActive() || ui.board)) return "";
     // within a board: its sections in their order

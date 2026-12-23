@@ -7,6 +7,7 @@ folder to have it on several machines. The chosen folder is remembered in
 """
 
 import asyncio
+import codecs
 import hashlib
 import json
 import os
@@ -917,6 +918,168 @@ async def api_open(request: Request):
     return {"ok": True}
 
 
+# ---------- scripts in notes ----------
+# A code block marked `run` in a note (static/scripts.js) is run here, as you,
+# in your home folder. Boards can come from a synced folder and the AI chat
+# can write notes, so a script only runs once it was OK'd on this computer:
+# the page asks, showing the code, and the hash of what was OK'd is kept in
+# scripts.json beside config.json (not in the data folder, which is synced).
+# The AI has no tool for running or approving them.
+
+SCRIPTS_PATH = CONFIG_DIR / "scripts.json"
+RUNNERS = {"bash": ("bash", ".sh"), "python": ("python3", ".py"), "js": ("node", ".js")}
+RUN_MAX_SECONDS = 1800
+RUN_MAX_OUTPUT = 50_000   # characters; it's saved with the note
+_running = {}   # the page's id for a run -> {"proc", "why", "digest"}
+
+
+def _kill_run(proc, sig=signal.SIGTERM):
+    try:
+        os.killpg(proc.pid, sig)   # with whatever it started
+    except (ProcessLookupError, PermissionError):   # gone, or all that's left runs as root
+        pass
+
+
+def _still_runs(proc) -> bool:
+    """Whether something of a killed run is left: what it started with sudo
+    runs as root, so it can't be stopped from here."""
+    try:
+        os.killpg(proc.pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        pass
+    return True
+
+
+@app.post("/api/run")
+async def api_run(request: Request):
+    """Run a script and send what it prints as it comes, one JSON object a
+    line; the last one says how it ended."""
+    if not _from_app(request):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+    payload = await request.json()
+    lang, code, run_id = payload.get("lang"), payload.get("code"), str(payload.get("id") or "")
+    if lang not in RUNNERS or not isinstance(code, str) or not run_id or run_id in _running:
+        return JSONResponse({"error": "Not a script taskwise can run."}, status_code=400)
+    # repeating is part of what's OK'd: adding every=1m to a script that was
+    # OK'd without it must not start it by itself
+    try:
+        every = max(int(payload.get("every") or 0), 0)
+    except (TypeError, ValueError):
+        every = 0
+    digest = hashlib.sha256(f"{lang}{f' every={every}' if every else ''}\n{code}".encode()).hexdigest()
+    if payload.get("auto") and any(r["digest"] == digest for r in _running.values()):
+        return JSONResponse({"error": "It's running already."}, status_code=423)
+    approved = read_json(SCRIPTS_PATH, [])
+    if digest not in approved:
+        if payload.get("approve") is not True:
+            return JSONResponse({"needs_ok": True}, status_code=409)
+        write_json_atomic(SCRIPTS_PATH, [*approved, digest][-2000:])
+
+    program, suffix = RUNNERS[lang]
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("TASKWISE_", "LISTEN_"))}
+    # started by systemd or the app menu, PATH may not have ~/.local/bin
+    env["PATH"] = f"{Path.home() / '.local/bin'}:{env.get('PATH') or os.defpath}"
+    env["GIT_TERMINAL_PROMPT"] = "0"   # nobody is there to answer
+    env["PYTHONUNBUFFERED"] = "1"
+    exe = shutil.which(program, path=env["PATH"])
+    if exe is None:
+        return JSONResponse({"error": f"{program} isn't installed."}, status_code=501)
+    try:
+        limit = min(max(int(payload.get("timeout") or 60), 1), RUN_MAX_SECONDS)
+    except (TypeError, ValueError):
+        limit = 60
+
+    folder = tempfile.mkdtemp(prefix="taskwise-run-")
+    try:
+        # sudo finds no terminal, so it asks through this (askpass.sh)
+        env["SUDO_ASKPASS"] = str(Path(__file__).resolve().parent / "askpass.sh")
+        env["TASKWISE_RUN_DIR"] = folder
+        if payload.get("auto"):
+            env["TASKWISE_NO_ASK"] = "1"   # no password window out of nowhere
+        script = Path(folder) / f"script{suffix}"
+        script.write_text(code + "\n")
+        proc = await asyncio.create_subprocess_exec(
+            exe, str(script), cwd=str(Path.home()), env=env, stdin=asyncio.subprocess.DEVNULL,
+            stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT, start_new_session=True)
+    except OSError as e:
+        shutil.rmtree(folder, ignore_errors=True)
+        return JSONResponse({"error": f"Couldn't start it: {e}"}, status_code=500)
+    run = _running[run_id] = {"proc": proc, "why": "", "digest": digest}
+    loop = asyncio.get_running_loop()
+    started = loop.time()
+
+    async def stream():
+        decoder = codecs.getincrementaldecoder("utf-8")("replace")
+        sent, over, clean = 0, False, False
+        asking, needed, waited = Path(folder) / "asking", Path(folder) / "needed", 0.0
+        try:
+            while not over:
+                if needed.exists() and not run["why"]:
+                    run["why"] = "password"
+                if loop.time() - started - waited > limit and not run["why"]:
+                    run["why"] = "timeout"
+                if run["why"]:
+                    break
+                tick = loop.time()
+                try:
+                    chunk = await asyncio.wait_for(proc.stdout.read(8192), 1)
+                except asyncio.TimeoutError:
+                    if asking.exists():   # typing the password isn't the script's time
+                        waited += loop.time() - tick
+                    yield "\n"   # still there? if the page went away, this ends here
+                    continue
+                text = decoder.decode(chunk, final=not chunk)
+                if sent + len(text) > RUN_MAX_OUTPUT:
+                    text, over = text[:RUN_MAX_OUTPUT - sent], True
+                    run["why"] = "output"
+                sent += len(text)
+                if text:
+                    yield json.dumps({"t": "out", "d": text}) + "\n"
+                if not chunk:
+                    break
+            if not run["why"]:   # it closed its output; it may take a moment more to end
+                try:
+                    await asyncio.wait_for(proc.wait(), max(limit - (loop.time() - started - waited), 1))
+                    clean = not run["why"]
+                except asyncio.TimeoutError:
+                    run["why"] = "timeout"
+            if not clean:
+                _kill_run(proc)
+                try:
+                    await asyncio.wait_for(proc.wait(), 2)
+                except asyncio.TimeoutError:
+                    _kill_run(proc, signal.SIGKILL)
+                    await proc.wait()
+                await asyncio.sleep(0.3)
+                if _still_runs(proc):
+                    yield json.dumps({"t": "out", "d": "\n\n*What it started with sudo may still be running: it can't be stopped from here.*\n"}) + "\n"
+            if needed.exists():
+                run["why"] = "password"
+            yield json.dumps({"t": "end", "code": proc.returncode, "why": run["why"], "ms": int((loop.time() - started) * 1000),
+                              "host": socket.gethostname()}) + "\n"
+            clean = True
+        finally:
+            if not clean:   # the page went away
+                _kill_run(proc, signal.SIGKILL)
+            _running.pop(run_id, None)
+            shutil.rmtree(folder, ignore_errors=True)
+
+    return StreamingResponse(stream(), media_type="application/x-ndjson", headers={"Cache-Control": "no-cache"})
+
+
+@app.post("/api/run/stop")
+async def api_run_stop(request: Request):
+    if not _from_app(request):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+    run = _running.get(str((await request.json()).get("id") or ""))
+    if run and not run["why"]:
+        run["why"] = "stopped"
+        _kill_run(run["proc"])
+    return {"ok": True}
+
+
 # ---------- AI chat, through Claude Code ----------
 # Each message runs `claude -p` (Claude Code, with your own login) in the
 # background. Its only tools are the board tools of assistant.py, served to it
@@ -941,6 +1104,13 @@ are ready-made tasks; email templates have a subject and text with {placeholders
 - If it isn't clear which board or task is meant, ask rather than guess.
 - Tasks, notes and templates can carry links (web addresses, or local files and folders by path) and contacts or contact lists; \
 new links are kept in a board's Links. Contacts, lists and tags have their own tools.
+- A note can hold scripts that the user runs with a button: a code block that starts with ```bash run, ```python run or ```js run \
+(the word run is what makes it a script). It runs on the user's computer, in their home folder, with no input and 60 seconds \
+(`run timeout=300` for more), and what it prints shows under it as Markdown, so print lists or tables; with `run plain` it shows as it is. \
+`run every=1h` (m, h or d) repeats it while taskwise is open, once the user has OK'd it: only when they ask for that. \
+Write one when asked for something that checks or compares things on their computer. Keep it short, readable and read-only unless \
+they ask for changes. For something that needs root, use plain sudo: a window asks them for the password. Never ask for a password, \
+put one in a script or a note, or use sudo -S. You can't run it yourself or see their files: say they should read it and press Run, and never claim a result.
 - You can't delete anything: say it can be done in the app, where it can also be undone.
 - Answer in the language the user's message is written in (not the language of the board's contents), short and plain. Markdown is fine.
 

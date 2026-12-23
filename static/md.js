@@ -52,7 +52,9 @@ const MD = (() => {
     return `<div class="md-table"><table><thead>${row(head, "th")}</thead>${rows.length ? `<tbody>${rows.map(l => row(l, "td")).join("")}</tbody>` : ""}</table></div>`;
   }
 
-  function render(src, { tasks = false, offset = 0 } = {}) {
+  // script(info, code): the HTML for a code block with `info` after its ```,
+  // or nothing to show it as code (scripts.js)
+  function render(src, { tasks = false, offset = 0, script = null } = {}) {
     const lines = String(src || "").replace(/\r/g, "").split("\n");
     let out = "", para = [], prevBlank = true;
     const lists = [];   // open lists, innermost last: { type, indent }
@@ -78,7 +80,8 @@ const MD = (() => {
         flushPara(); closeLists();
         const buf = [];
         while (++i < lines.length && !/^\s*```/.test(lines[i])) buf.push(lines[i]);
-        out += `<pre><code>${esc(buf.join("\n"))}</code></pre>`;
+        const info = line.replace(/^\s*```/, "").trim();
+        out += (info && script?.(info, buf.join("\n"))) || `<pre><code>${esc(buf.join("\n"))}</code></pre>`;
         prevBlank = false;
         continue;
       }

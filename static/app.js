@@ -147,7 +147,13 @@ function undo(redo = false) {
   to.push(undoBase);
   undoBase = from.pop();
   undoAt = 0;
+  const now = new Map(ws.infoNotes.map(x => [x.id, x]));
   ws = JSON.parse(undoBase);
+  for (const x of ws.infoNotes) if (now.has(x.id)) for (const k of ["runs", "paused"]) {   // not undone (saveRuns)
+    const v = now.get(x.id)[k];
+    if (v) x[k] = v; else delete x[k];
+  }
+  undoBase = JSON.stringify(ws);
   closeMenu();
   save(); render();
   toast(redo ? "Redone." : "Undone.", 2000);
@@ -167,6 +173,14 @@ function save() {
   stampDone();   // may add the next round of a repeating task
   sinkDone();
   remember();
+  queueSave();
+}
+// what a script printed (scripts.js): saved, but not a step for Ctrl+Z
+function saveRuns() {
+  undoBase = JSON.stringify(ws);
+  queueSave();
+}
+function queueSave() {
   dirty = true;
   setStatus("unsaved…");
   clearTimeout(saveTimer);
@@ -1121,7 +1135,7 @@ function renderBoard(main) {
   }
 
   const only = ui.board ? boardById(ui.board) : null;
-  const groups = only ? [group(only.groupId)] : ws.groups.filter(g => !g.hibernated);
+  const groups = only ? [group(only.groupId)] : placed(ws.groups.filter(g => !g.hibernated));
   main.innerHTML = `<div class="canvas">${only ? "" : addGroupBtn}${groups.map(g => groupHtml(g, only, {
     unit: "tasks", column: columnHtml, count: b => ws.notes.filter(n => n.boardId === b.id && !inArchive(n) && matches(n)).length,
   })).join("")}</div>`;
@@ -1147,6 +1161,12 @@ const hasHere = {
 };
 const isEmptyHere = x => !!hasHere[ui.view]
   && !(ws.groups.includes(x) ? boardsIn(x).filter(b => !b.hibernated) : [x]).some(hasHere[ui.view]);
+// what has something comes first, the empty ones after; each part keeps its order
+const fullFirst = (list, full) => [...list.filter(x => full(x)), ...list.filter(x => !full(x))];
+// for groups and boards in these views. A group just added stays first, by the
+// button that adds it, until it collapses
+const goesLast = x => isEmptyHere(x) && !(opened.first === x.id && opened.ids.has(x.id));
+const placed = list => fullFirst(list, x => !goesLast(x));
 const isCollapsed = x => (isEmptyHere(x) ? !(opened.view === ui.view && opened.ids.has(x.id)) : !!x.collapsed);
 function setCollapsed(x, on) {
   if (!isEmptyHere(x)) { x.collapsed = on; return; }
@@ -1179,7 +1199,8 @@ const addGroupBtn = `<button class="add-group" id="addGroupBtn">${ICON.plus} New
 // only: the one board to show, or null for all; column(b) draws a board and
 // count(b) says how many of its things (`unit`) are shown
 function groupHtml(g, only, { unit, column, count }) {
-  const bs = only ? [only] : boardsIn(g).filter(b => !b.hibernated);
+  const bs = only ? [only] : placed(boardsIn(g).filter(b => !b.hibernated));
+  const folded = only ? [] : bs.filter(isCollapsed);
   const away = boardsIn(g).filter(b => b.hibernated).length;
   return `<section class="group ${isCollapsed(g) && !only ? "collapsed" : ""}" data-group="${g.id}" style="--gc:${g.color}">
       <div class="group-head" title="drag to move the group">
@@ -1193,20 +1214,20 @@ function groupHtml(g, only, { unit, column, count }) {
         <button class="ghost icon" data-act="group-menu" title="Group menu">${ICON.more}</button>
         ${only ? "" : `<button class="ghost icon" data-act="group-collapse" title="${isCollapsed(g) ? "Expand group" : "Collapse group"}">${isCollapsed(g) ? ICON.unfold : ICON.fold}</button>`}
       </div>
-      <div class="tray">${trayHtml(bs.filter(b => isCollapsed(b) && !only), !only && !bs.some(b => !isCollapsed(b)), count)}</div>
+      <div class="tray">${trayHtml(folded.filter(b => !isEmptyHere(b)), "Collapsed", count)}</div>
       <div class="group-cols">${bs.filter(b => !isCollapsed(b) || only).map(column).join("")}</div>
+      <div class="tray last">${trayHtml(folded.filter(isEmptyHere), "Empty", count)}${!only && folded.length === bs.length ? `<button class="ghost" data-act="add-board">${ICON.plusSm} Add a board</button>` : ""}</div>
     </section>`;
 }
 
 // collapsed boards fold into a row of chips above the group's boards, so
-// the open ones get the full width
-function trayHtml(folded, empty, count) {
+// the open ones get the full width; the empty ones into a row below them
+function trayHtml(folded, label, count) {
   const chips = folded.map(b => {
     return `<button class="fold-chip" data-act="unfold" data-unfold="${b.id}" style="--pc:${b.color}" title="Expand “${esc(b.name)}”">
       <span class="dot"></span>${esc(b.name)}<span class="n">${count(b)}</span>${ICON.unfold}</button>`;
   }).join("");
-  const add = empty ? `<button class="ghost" data-act="add-board">${ICON.plusSm} Add a board</button>` : "";
-  return (chips ? `<span class="tray-label">Collapsed:</span>${chips}` : "") + add;
+  return chips && `<span class="tray-label">${label}:</span>${chips}`;
 }
 
 // ---------- sidebar ----------
@@ -1234,8 +1255,8 @@ function renderSidebar() {
       <button class="ghost icon" data-sb="add-group" title="New group">${ICON.plus}</button>
       <button class="ghost icon" data-sb="close" title="Close sidebar">${ICON.x}</button></div>
     <div class="sb-legend"><span>${ICON.fold} collapse</span><span>${ICON.moon} hibernate</span></div>
-    <div class="tree">${ws.groups.map(g => `<div class="tree-group">${row("group", g)}
-      ${boardsIn(g).map(b => row("board", b)).join("")}
+    <div class="tree">${placed(ws.groups).map(g => `<div class="tree-group">${row("group", g)}
+      ${placed(boardsIn(g)).map(b => row("board", b)).join("")}
       <button class="tree-add" data-sb="add-board" data-g="${g.id}">${ICON.plusSm} Board</button></div>`).join("")
       || `<div class="hint" style="padding:10px 14px">No groups yet.</div>`}</div>`;
 }
@@ -1755,6 +1776,19 @@ function placeLifted() {
   if (ph.parentElement !== cols || ph.nextElementSibling !== before) cols.insertBefore(ph, before);
 }
 
+// The group or board that a dropped one (x) goes next to: { x, after: 0 or 1 }.
+// The empty ones show after the others whatever their own order, so only one of
+// its own kind says where it goes: the next, else the nearest before, else after
+function dropNeighbour(d, x, find) {
+  const last = goesLast(x), key = d.kind;
+  const same = el => { const y = el !== d.el && el.dataset?.[key] && find(el.dataset[key]); return y && goesLast(y) === last ? y : null; };
+  const walk = step => { const l = []; for (let el = d.ph[step]; el; el = el[step]) if (el !== d.el && el.dataset?.[key]) l.push(el); return l; };
+  const next = walk("nextElementSibling"), prev = walk("previousElementSibling");
+  if (next[0] && same(next[0])) return { x: same(next[0]), after: 0 };
+  const p = prev.find(same); if (p) return { x: same(p), after: 1 };
+  const n = next.find(same); return n ? { x: same(n), after: 0 } : null;
+}
+
 function endLift(commit) {
   if (!colDrag) return;
   const d = colDrag;
@@ -1763,20 +1797,19 @@ function endLift(commit) {
   clearInterval(d.scroller);
   document.body.classList.remove("moving-col");
   if (commit) {
-    const next = d.ph.nextElementSibling;
     if (d.kind === "group") {
-      const g = group(d.el.dataset.group);
-      ws.groups.splice(ws.groups.indexOf(g), 1);
-      const nextG = next?.dataset?.group ? group(next.dataset.group) : null;
-      ws.groups.splice(nextG ? ws.groups.indexOf(nextG) : ws.groups.length, 0, g);
+      const g = group(d.el.dataset.group), by = dropNeighbour(d, g, group);
+      if (by) {
+        ws.groups.splice(ws.groups.indexOf(g), 1);
+        ws.groups.splice(ws.groups.indexOf(by.x) + by.after, 0, g);
+      }
     } else {
       const b = boardById(d.el.dataset.board);
-      const gid = d.ph.closest(".group").dataset.group;
+      const gid = d.ph.closest(".group").dataset.group, by = dropNeighbour(d, b, boardById);
       ws.boards.splice(ws.boards.indexOf(b), 1);
       b.groupId = gid;
-      const nextB = next?.dataset?.board ? boardById(next.dataset.board) : null;
       let at;
-      if (nextB) at = ws.boards.indexOf(nextB);
+      if (by) at = ws.boards.indexOf(by.x) + by.after;
       else { at = ws.boards.length; ws.boards.forEach((x, i) => { if (x.groupId === gid) at = i + 1; }); }
       ws.boards.splice(at, 0, b);
     }
@@ -1792,6 +1825,7 @@ function addGroup() {
   ws.groups.unshift(ws.groups.pop());   // first, by the button that adds it
   showBoards();
   setCollapsed(g, false);
+  opened.first = g.id;
   save(); render();
   const h3 = $(`.group[data-group="${g.id}"] .group-head h3`);
   h3?.scrollIntoView({ inline: "nearest", block: "nearest", behavior: "smooth" });

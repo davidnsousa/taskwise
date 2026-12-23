@@ -68,10 +68,9 @@ function renderTemplates(main) {
       ${cards.length ? `<div class="tpl-grid">${cards.join("")}</div>` : `<div class="tpl-empty">${none}</div>`}
     </section>`;
   keepScroll(main, () => {
-    main.innerHTML = `<div class="vwrap tplv">
-      ${block(ICON.check, "Tasks", "new", list.map(card), `<b>No task templates yet.</b><div class="muted">Make one here, or choose Save as template in any task's menu. It keeps the title, text, subtasks, tags, links and contacts.</div>`)}
-      ${block(ICON.mail, "Emails", "mail-new", mails.map(mailCard), `<b>No email templates yet.</b><div class="muted">Write an email you send often once, then start new ones from it. It keeps the subject, the text and who it goes to.</div>`)}
-    </div>`;
+    const blocks = [[list, block(ICON.check, "Tasks", "new", list.map(card), `<b>No task templates yet.</b><div class="muted">Make one here, or choose Save as template in any task's menu. It keeps the title, text, subtasks, tags, links and contacts.</div>`)],
+      [mails, block(ICON.mail, "Emails", "mail-new", mails.map(mailCard), `<b>No email templates yet.</b><div class="muted">Write an email you send often once, then start new ones from it. It keeps the subject, the text and who it goes to.</div>`)]];
+    main.innerHTML = `<div class="vwrap tplv">${fullFirst(blocks, b => b[0].length).map(b => b[1]).join("")}</div>`;
   });
 }
 $("#main").addEventListener("click", e => {

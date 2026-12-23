@@ -611,7 +611,7 @@ function renderContacts(main) {
       <button class="ghost icon ct-more" title="Contact menu" draggable="false">${ICON.more}</button></div>`
     + (det?.open ? `<div class="ct-details" data-ct-of="${id}">${det.items.map(([k, v]) =>
       `<span class="ct-dk">${esc(k)}</span><span class="ct-dv">${esc(v)}</span>`).join("")}</div>` : "");
-  const lists = [...ws.contactLists].sort((a, b) => a.name.localeCompare(b.name))
+  const lists = fullFirst([...ws.contactLists].sort((a, b) => a.name.localeCompare(b.name)), l => listMembers(l).length)
     .filter(l => hit(`${l.name} ${listMembers(l).map(c => ctName(c) + " " + c.email).join(" ")}`));
   const people = [...ws.contacts].sort((a, b) => ctName(a).localeCompare(ctName(b)))
     .filter(c => hit(`${c.name} ${c.email} ${c.note || ""} ${Object.entries(c.fields || {}).flat().join(" ")}`))
@@ -637,14 +637,15 @@ function renderContacts(main) {
   // in its header like a board's sections
   const side = vopt("ctSide", false);
   renderCtFilters(people.length, ws.contacts.length);
-  main.innerHTML = `<div class="vwrap ctv">
-    <div class="ct-cols ${side ? "side" : ""}">
+  const blocks = [[ws.contactLists, `
       <section class="ct-block"><div class="ct-head">${ICON.users}<h2>Lists</h2><span class="n">${ws.contactLists.length}</span><span class="spacer"></span>
         <button class="ghost icon" data-ctv="new-list" title="New list">${ICON.plus}</button></div>
-        ${listRows || `<div class="lane-empty">${none || "No lists yet. A list emails several people at once."}</div>`}</section>
+        ${listRows || `<div class="lane-empty">${none || "No lists yet. A list emails several people at once."}</div>`}</section>`], [ws.contacts, `
       <section class="ct-block"><div class="ct-head">${ICON.user}<h2>Contacts</h2><span class="n">${ws.contacts.length}</span><span class="spacer"></span>
         <button class="ghost icon" data-ctv="new-contact" title="New contact">${ICON.plus}</button></div>
-        ${peopleRows || `<div class="lane-empty">${none || "No contacts yet."}</div>`}</section>
+        ${peopleRows || `<div class="lane-empty">${none || "No contacts yet."}</div>`}</section>`]];
+  main.innerHTML = `<div class="vwrap ctv">
+    <div class="ct-cols ${side ? "side" : ""}">${(side ? blocks : fullFirst(blocks, b => b[0].length)).map(b => b[1]).join("")}
     </div></div>`;
 }
 document.addEventListener("click", e => {

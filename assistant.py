@@ -442,6 +442,9 @@ def note_summary(board, x, full=False):
     out = {"id": x["id"], "title": x.get("title", ""), "board": b["name"] if b else None, "tags": x.get("tags", [])}
     if full:
         out["text"] = x.get("body", "")
+        if x.get("runs"):   # what its scripts printed last (static/scripts.js)
+            out["script_output"] = [{"output": r.get("out", "")[:8000], "exit_code": r.get("code"), "stopped": r.get("why") or None,
+                                     "computer": r.get("host")} for r in x["runs"].values()]
         out["on_tasks"] = [{"id": n["id"], "title": n.get("title", "")} for n in board["notes"] if x["id"] in (n.get("notes") or [])]
         if x.get("links"):
             out["links"] = link_summary(board, x["links"])
@@ -1100,7 +1103,7 @@ TOOLS = [
      {"query": {"type": "string"}, "limit": {"type": "integer"}}, []),
     ("get_note", t_get_note, "One note in full, and the tasks it's attached to.",
      {"note": {"type": "string", "description": "note id, or its exact title"}}, ["note"]),
-    ("create_note", t_create_note, "Add a note: Markdown text to keep, on a board or on none, optionally attached to a task, with links, files and contacts.",
+    ("create_note", t_create_note, "Add a note: Markdown text to keep, on a board or on none, optionally attached to a task, with links, files and contacts. A ```bash run, ```python run or ```js run block in the text is a script the user can run.",
      {"title": {"type": "string"}, "text": {"type": "string"}, "tags": _TAGS, "board": {"type": "string"},
       "attach_to_task": {"type": "string", "description": "task id or exact title"}, **_ATTACH}, []),
     ("update_note", t_update_note, "Change a note's title, text, tags, board, links, files or contacts, or attach it to a task.",

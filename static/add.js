@@ -39,7 +39,7 @@ function addTarget() {
   const b = newTaskBoard();
   if (b) return b;
   const g = ws.groups[0] || newGroup("Boards");
-  const inbox = { id: uid(), groupId: g.id, name: "Inbox", color: PALETTE[ws.boards.length % PALETTE.length], bookmarks: [], sections: [], bookmarksOpen: false };
+  const inbox = { id: uid(), groupId: g.id, name: "Inbox", color: PALETTE[ws.boards.length % PALETTE.length], bookmarks: [], sections: [] };
   ws.boards.push(inbox);
   return inbox;
 }

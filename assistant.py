@@ -396,6 +396,12 @@ def ticks(n):
     return [{"subtask": tick_text(t), "ticked_on": day_of(t.get("at"))} for t in n.get("doneTicks") or []]
 
 
+def script_output(x):
+    """What the scripts in a note or task printed last (static/scripts.js)."""
+    return [{"output": r.get("out", "")[:8000], "exit_code": r.get("code"), "stopped": r.get("why") or None,
+             "computer": r.get("host")} for r in x["runs"].values()]
+
+
 def task_summary(board, n, full=False):
     b = next((x for x in board["boards"] if x["id"] == n.get("boardId")), None)
     s = next((x for x in (b or {}).get("sections", []) if x["id"] == n.get("sectionId")), None)
@@ -413,6 +419,8 @@ def task_summary(board, n, full=False):
         out["archived"] = True
     if full:
         out["text"] = n.get("body", "")
+        if n.get("runs"):
+            out["script_output"] = script_output(n)
         if n.get("doneTicks"):
             out["ticked_subtasks"] = ticks(n)
         if n.get("waitingFor") and not is_done(n):
@@ -442,9 +450,8 @@ def note_summary(board, x, full=False):
     out = {"id": x["id"], "title": x.get("title", ""), "board": b["name"] if b else None, "tags": x.get("tags", [])}
     if full:
         out["text"] = x.get("body", "")
-        if x.get("runs"):   # what its scripts printed last (static/scripts.js)
-            out["script_output"] = [{"output": r.get("out", "")[:8000], "exit_code": r.get("code"), "stopped": r.get("why") or None,
-                                     "computer": r.get("host")} for r in x["runs"].values()]
+        if x.get("runs"):
+            out["script_output"] = script_output(x)
         out["on_tasks"] = [{"id": n["id"], "title": n.get("title", "")} for n in board["notes"] if x["id"] in (n.get("notes") or [])]
         if x.get("links"):
             out["links"] = link_summary(board, x["links"])

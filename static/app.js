@@ -147,9 +147,9 @@ function undo(redo = false) {
   to.push(undoBase);
   undoBase = from.pop();
   undoAt = 0;
-  const now = new Map(ws.infoNotes.map(x => [x.id, x]));
+  const now = new Map([...ws.infoNotes, ...ws.notes].map(x => [x.id, x]));
   ws = JSON.parse(undoBase);
-  for (const x of ws.infoNotes) if (now.has(x.id)) for (const k of ["runs", "paused"]) {   // not undone (saveRuns)
+  for (const x of [...ws.infoNotes, ...ws.notes]) if (now.has(x.id)) for (const k of ["runs", "paused"]) {   // not undone (saveRuns)
     const v = now.get(x.id)[k];
     if (v) x[k] = v; else delete x[k];
   }
@@ -539,6 +539,10 @@ function renderFilters() {
   $("#sortPick").hidden = !SORT_VIEWS.includes(ui.view);
   $("#showDone").checked = !!ui.showDone;
   $("#showDoneWrap").hidden = !DONE_VIEWS.includes(ui.view);
+  $$("#filters [data-only]").forEach(x => { x.hidden = x.dataset.only !== ui.view; });
+  $("#bmNotes").checked = !!vopt("bmNotes", true);
+  $("#bmOnlyLinked").checked = !!vopt("bmOnlyLinked", false);
+  $("#newGroup").hidden = ui.view !== "board" || !!ui.board;
   $("#tagFilters").innerHTML = ws.tags.filter(t => t.name !== "done" && (used.has(t.name) || ui.tags[t.name])).map(t => {
     const mode = ui.tags[t.name];
     const cls = mode === 1 ? "inc" : mode === -1 ? "exc" : "";
@@ -586,6 +590,7 @@ $("#search").addEventListener("input", e => { ui.q = e.target.value; saveSetting
 $("#dueFilter").onchange = e => { ui.due = e.target.value; saveSettings(); render(); };
 $("#boardFilter").onchange = e => { ui.board = e.target.value; saveSettings(); render(); };
 $("#sortPick").onchange = e => { ui.order = e.target.value; saveSettings(); render(); };
+for (const k of ["bmNotes", "bmOnlyLinked"]) $("#" + k).onchange = e => { setVopt(k, e.target.checked); renderMain(); };
 $("#showDone").onchange = e => { ui.showDone = e.target.checked; saveSettings(); render(); };
 $("#sectionFilter").onchange = e => { ui.section = e.target.value; saveSettings(); render(); };
 $("#tagFilters").onclick = e => {
@@ -676,7 +681,7 @@ function toNextRound(x, after) {
   const { target, rule } = Repeat.next(x.repeat, was, after);
   x.body = x.round = freshBody(x);
   // what belongs to the round that's over
-  for (const k of ["doneAt", "archived", "nextId", "waitingFor", "deps", "doneTicks"]) delete x[k];
+  for (const k of ["doneAt", "archived", "nextId", "waitingFor", "deps", "doneTicks", "runs", "paused"]) delete x[k];
   Object.assign(x, { repeat: rule, updated: nowSec(), tags: (x.tags || []).filter(t => t !== "done" && !OPEN_ONLY_TAGS.includes(t)) });
   if (key === "due" && was && x.deadline?.target) x.deadline = onDay(Repeat.shift(x.deadline.target, was, target));
   x[key] = onDay(target);
@@ -974,7 +979,7 @@ function linkMenu(x, anchor, n, { details = false } = {}) {
   });
 }
 // the ⋯ button, or a right-click, on any link
-const linkTarget = t => t.closest?.(".lnk-more, .lnk-wrap, .bm-list li[data-bm], .bmv-row[data-bm], .md a[href]");
+const linkTarget = t => t.closest?.(".lnk-more, .lnk-wrap, .bmv-row[data-bm], .md a[href]");
 function linkMenuFrom(el, at) {
   // a link in a task's Markdown: the saved link with that address if there is
   // one, else just the address (open and copy only)
@@ -1014,7 +1019,7 @@ document.addEventListener("contextmenu", e => {
 const doneOpen = new Set();   // tasks whose ticked subtasks are unfolded (until reload)
 function cardBody(n) {
   const k = (n.doneTicks || []).length, open = doneOpen.has(n.id);
-  return ((n.body || "").trim() ? `<div class="body md">${MD.render(n.body, { tasks: true })}</div>` : "")
+  return ((n.body || "").trim() ? `<div class="body md">${noteMd(n, true)}</div>` : "")
     + (k ? `<button class="done-fold ${open ? "open" : ""}" data-done-fold="${n.id}" draggable="false"
         title="${open ? "Hide the ticked subtasks" : "Show the ticked subtasks"}">${ICON.check}${k} done<span class="arrow">${ICON.chevron}</span></button>` : "")
     + (k && open ? keptList(n) : "");
@@ -1038,31 +1043,6 @@ function cardHtml(n) {
   </div>`;
 }
 
-// a board's bookmarks as a flat list of rows, indented by folder depth:
-// at each level its folders first, then its bookmarks
-function bmTree(b, parentId, depth) {
-  const folders = bmFolders(b).filter(f => (f.parentId || null) === parentId);
-  const items = (b.bookmarks || []).filter(x => (x.folderId || null) === parentId);
-  let html = "";
-  for (const f of folders) {
-    html += `<li class="bm-folder ${f.collapsed ? "folded" : ""}" data-folder="${f.id}" data-act="bmf-toggle" draggable="true" style="--d:${depth}" title="drag to move · double-click the name to rename">
-      <span class="arrow">${ICON.chevron}</span><span class="fic">${ICON.folder}</span><span class="fname">${esc(f.name)}</span>
-      <span class="fn">${bmCountIn(b, f.id)}</span>
-      <button class="ghost icon" data-act="bmf-add" title="Add to this folder">${ICON.plusSm}</button>
-      <button class="ghost icon" data-act="bmf-menu" title="Folder menu">${ICON.more}</button></li>`;
-    if (!f.collapsed) html += bmTree(b, f.id, depth + 1);
-  }
-  for (const x of items) {
-    const c = notesLinkedTo(x.id).length;
-    html += `<li data-bm="${x.id}" draggable="true" style="--d:${depth}" class="${ui.bookmark === x.id ? "hl" : ""}">
-      <a href="${esc(x.url)}" target="_blank" rel="noopener noreferrer" title="${esc(x.url)}">${fav(x.url)}<span>${esc(x.title)}</span></a>
-      ${c ? `<button class="lc" data-act="filter-bm" title="show the ${c} task(s) linked to this">${c}</button>` : ""}
-      <button class="ghost icon lnk-more" data-lnk="${x.id}" title="Link menu" draggable="false">${ICON.more}</button></li>`;
-  }
-  if (parentId && !folders.length && !items.length) html += `<li class="bm-empty" style="--d:${depth}">Empty folder</li>`;
-  return html;
-}
-
 // a board's sections in display order, with null standing for General
 function orderedSections(b) {
   const list = [...b.sections];
@@ -1075,7 +1055,6 @@ function columnHtml(b) {
   const notes = mine.filter(n => !inArchive(n));
   const shown = notes.filter(matches);
   const arch = mine.filter(inArchive), archShown = arch.filter(n => matches(n, { archive: true }));
-  const bms = b.bookmarks || [];
   const listFor = secId => sortNotes(shown.filter(n => (n.sectionId || null) === secId));
   return `<section class="column ${b.collapsed ? "collapsed" : ""}" data-board="${b.id}" style="--pc:${b.color || "var(--border)"}">
     <div class="col-head" title="drag to move the board">
@@ -1085,11 +1064,6 @@ function columnHtml(b) {
       <span class="n">${shown.length === notes.length ? notes.length : `${shown.length}/${notes.length}`}</span>
       <button class="ghost icon" data-act="board-menu" title="Board menu">${ICON.more}</button>
       ${foldBtn}
-    </div>
-    <div class="bookmarks ${b.bookmarksOpen ? "open" : ""}">
-      <div class="bm-head" data-act="toggle-bm"><span class="t">Links</span>${bms.length ? `<span class="n">${bms.length}</span>` : ""}
-        <button class="ghost icon" data-act="add-bm" title="Add a link">${ICON.plusSm}</button><span class="arrow">${ICON.chevron}</span></div>
-      <ul class="bm-list">${bms.length || bmFolders(b).length ? bmTree(b, null, 0) : `<li class="bm-empty">No links yet — add one with +</li>`}</ul>
     </div>
     <div class="col-body">
       ${orderedSections(b).map(sec => {
@@ -1136,13 +1110,12 @@ function renderBoard(main) {
 
   const only = ui.board ? boardById(ui.board) : null;
   const groups = only ? [group(only.groupId)] : placed(ws.groups.filter(g => !g.hibernated));
-  main.innerHTML = `<div class="canvas">${only ? "" : addGroupBtn}${groups.map(g => groupHtml(g, only, {
+  main.innerHTML = `<div class="canvas">${groups.map(g => groupHtml(g, only, {
     unit: "tasks", column: columnHtml, count: b => ws.notes.filter(n => n.boardId === b.id && !inArchive(n) && matches(n)).length,
   })).join("")}</div>`;
 
   $$(".column", main).forEach(c => { const body = $(".col-body", c); if (body) body.scrollTop = scrolls[c.dataset.board] || 0; });
   main.scrollLeft = mainScroll;
-  $("#addGroupBtn")?.addEventListener("click", addGroup);
 }
 const noBoardsHtml = unit => `<div class="empty-board"><h2>No boards yet</h2>
   <p>Boards are the columns, kept in <b>groups</b>. ${unit === "notes" ? "Add a board and put notes on it with its <b>+</b>. The same boards hold your tasks, in Tasks."
@@ -1156,15 +1129,14 @@ const noBoardsHtml = unit => `<div class="empty-board"><h2>No boards yet</h2>
 // ones that do have something, the same in both views).
 let opened = { view: "", ids: new Set() };
 const hasHere = {
-  board: b => ws.notes.some(n => n.boardId === b.id) || !!(b.bookmarks || []).length || !!(b.bmFolders || []).length,
+  board: b => ws.notes.some(n => n.boardId === b.id),
   notes: b => ws.infoNotes.some(n => n.boardId === b.id),
 };
 const isEmptyHere = x => !!hasHere[ui.view]
   && !(ws.groups.includes(x) ? boardsIn(x).filter(b => !b.hibernated) : [x]).some(hasHere[ui.view]);
 // what has something comes first, the empty ones after; each part keeps its order
 const fullFirst = (list, full) => [...list.filter(x => full(x)), ...list.filter(x => !full(x))];
-// for groups and boards in these views. A group just added stays first, by the
-// button that adds it, until it collapses
+// for groups and boards in these views. A group just added stays first until it collapses
 const goesLast = x => isEmptyHere(x) && !(opened.first === x.id && opened.ids.has(x.id));
 const placed = list => fullFirst(list, x => !goesLast(x));
 const isCollapsed = x => (isEmptyHere(x) ? !(opened.view === ui.view && opened.ids.has(x.id)) : !!x.collapsed);
@@ -1193,7 +1165,8 @@ function settleOpened() {
   if (changed) save();
 }
 const foldBtn = `<button class="ghost icon" data-act="board-collapse" title="Collapse board">${ICON.fold}</button>`;
-const addGroupBtn = `<button class="add-group" id="addGroupBtn">${ICON.plus} New group</button>`;
+// New group, in the bar of Tasks › Board and of Notes
+$$(".new-group").forEach(x => { x.innerHTML = `${ICON.plus} New group`; x.onclick = () => addGroup(); });
 
 // a group with its boards, for the Board view (tasks) and the Notes view.
 // only: the one board to show, or null for all; column(b) draws a board and
@@ -1365,13 +1338,7 @@ $("#main").addEventListener("click", e => {
     case "board-collapse": setState(b, "collapsed", true); return;
     case "group-collapse": setState(g, "collapsed", !isCollapsed(g)); return;
     case "open-sidebar": settings.sidebar = true; applyLook(); saveSettings(); renderSidebar(); return;
-    case "add-bm": e.stopPropagation(); addBmMenu(b, null, e.target.closest("button")); return;
-    case "bmf-add": e.stopPropagation(); addBmMenu(b, e.target.closest("[data-folder]").dataset.folder, e.target.closest("button")); return;
-    case "bmf-menu": e.stopPropagation(); folderMenu(b, bmFolder(b, e.target.closest("[data-folder]").dataset.folder), e.target.closest("button")); return;
-    case "bmf-toggle": { const f = bmFolder(b, e.target.closest("[data-folder]").dataset.folder); f.collapsed = !f.collapsed; save(); renderMain(); return; }
-    case "toggle-bm": b.bookmarksOpen = !b.bookmarksOpen; save(); renderMain(); return;
     case "toggle-archive": b.archiveOpen = !b.archiveOpen; save(); renderMain(); return;
-    case "filter-bm": { const id = e.target.closest("li").dataset.bm; ui.bookmark = ui.bookmark === id ? null : id; render(); return; }
   }
   if (card) { openNote(note(card.dataset.note)); return; }
   if (row) { openNote(note(row.dataset.note)); return; }
@@ -1384,10 +1351,6 @@ $("#main").addEventListener("click", e => {
     ui.sort = ui.sort.key === k ? { key: k, dir: -ui.sort.dir } : { key: k, dir: 1 };
     saveSettings(); renderMain();
   }
-});
-$("#main").addEventListener("dblclick", e => {
-  const fn = e.target.closest(".bm-folder .fname");
-  if (fn) { const b = boardById(fn.closest(".column").dataset.board); renameInline(fn, bmFolder(b, fn.closest("[data-folder]").dataset.folder)); return; }
 });
 // a new, empty note at the top of a section, opened in the note panel;
 // closed while still empty, it's dropped again. preset: tags or a due the
@@ -1427,15 +1390,11 @@ $("#main").addEventListener("dragstart", e => {
     return;
   }
   const card = e.target.closest?.(".card");
-  const li = e.target.closest?.("li[data-bm]");
-  const fl = e.target.closest?.("li.bm-folder");
   const sh = e.target.closest?.(".sec-head");
-  if (fl) { drag = { kind: "bmf", id: fl.dataset.folder, from: fl.closest(".column").dataset.board }; fl.classList.add("dragging"); }
-  else if (sh) { const secEl = sh.closest(".section"); drag = { kind: "sec", id: secEl.dataset.section, from: sh.closest(".column").dataset.board }; secEl.classList.add("dragging"); }
+  if (sh) { const secEl = sh.closest(".section"); drag = { kind: "sec", id: secEl.dataset.section, from: sh.closest(".column").dataset.board }; secEl.classList.add("dragging"); }
   else if (card) { drag = { kind: "note", id: card.dataset.note }; card.classList.add("dragging"); }
-  else if (li) { drag = { kind: "bm", id: li.dataset.bm, from: li.closest(".column").dataset.board }; li.classList.add("dragging"); }
   else return;
-  e.dataTransfer.effectAllowed = drag.kind === "bm" ? "linkMove" : "move";
+  e.dataTransfer.effectAllowed = "move";
   e.dataTransfer.setData("text/plain", drag.id);
 });
 $("#main").addEventListener("dragend", () => { drag = null; clearDropMarks(); $$(".dragging").forEach(x => x.classList.remove("dragging")); if (openedForDrag) { openedForDrag = false; renderMain(); } });
@@ -1524,7 +1483,7 @@ function openForDrag(e) {
   const g = e.target.closest?.("#main .group.collapsed");
   if (g) { g.classList.remove("collapsed"); openedForDrag = true; }
 }
-// at the end of its top part (General), its links or its sections
+// at the end of its top part (General), or of its sections
 function dropOnFolded(b) {
   if (drag.kind === "note") {
     const n = note(drag.id);
@@ -1532,9 +1491,7 @@ function dropOnFolded(b) {
     if (inArchive(n)) setArchived(n, false);
     n.updated = nowSec();
     placeAtEnd(n);
-  } else if (drag.kind === "sec") {
-    if (drag.id) moveSection(drag.id, boardById(drag.from), b, [...orderedSections(b).map(s => (s ? s.id : "")), drag.id]);
-  } else moveBmOrFolder(boardById(drag.from), b, { folderId: null });
+  } else if (drag.id) moveSection(drag.id, boardById(drag.from), b, [...orderedSections(b).map(s => (s ? s.id : "")), drag.id]);
 }
 
 // scroll whatever is under the pointer (a board, a lane, the page) while
@@ -1584,12 +1541,6 @@ $("#main").addEventListener("dragover", e => {
     const line = document.createElement("div");
     line.className = "drop-line";
     list.insertBefore(line, cardAfter(list, e.clientY));
-  } else if (drag.kind === "bm" || drag.kind === "bmf") {
-    const t = bmDropTarget(e, col);
-    if (t.invalid) return;
-    if (t.into) t.el.classList.add("bm-drop-into");
-    else if (t.before) t.before.classList.add("bm-drop-before");
-    else col.classList.add("drag-over-col");
   }
 });
 $("#main").addEventListener("drop", e => {
@@ -1636,10 +1587,6 @@ $("#main").addEventListener("drop", e => {
       ws.notes.splice(ws.notes.indexOf(n), 1);
       ws.notes.splice(ws.notes.indexOf(note(before.dataset.note)), 0, n);
     } else placeAtEnd(n);
-  } else if (drag.kind === "bm" || drag.kind === "bmf") {
-    // reorder, file into folders, or move to another board (links on notes keep working)
-    const t = bmDropTarget(e, col);
-    if (!t.invalid) moveBmOrFolder(boardById(drag.from), boardById(bid), t);
   }
   drag = null;
   clearDropMarks();
@@ -1822,7 +1769,7 @@ function endLift(commit) {
 
 function addGroup() {
   const g = newGroup("New group");
-  ws.groups.unshift(ws.groups.pop());   // first, by the button that adds it
+  ws.groups.unshift(ws.groups.pop());   // first, where you see it
   showBoards();
   setCollapsed(g, false);
   opened.first = g.id;
@@ -1836,7 +1783,7 @@ function addBoard(groupId) {
   let g = group(groupId) || ws.groups.find(x => !x.hibernated) || ws.groups[0];
   if (!g) g = newGroup("General");
   g.collapsed = false; g.hibernated = false;
-  const b = { id: uid(), groupId: g.id, name: "New board", color: PALETTE[ws.boards.length % PALETTE.length], bookmarks: [], sections: [], bookmarksOpen: false };
+  const b = { id: uid(), groupId: g.id, name: "New board", color: PALETTE[ws.boards.length % PALETTE.length], bookmarks: [], sections: [] };
   let at = ws.boards.length;
   ws.boards.forEach((x, i) => { if (x.groupId === g.id) at = i + 1; });
   ws.boards.splice(at, 0, b);
@@ -2151,26 +2098,16 @@ function addBmFiles(b, folderId) {
   });
 }
 
-// make sure a folder (and the bookmarks list) is open so new things are
-// visible. The Links view has its own folds, and adding there shouldn't
-// unfold anything on the Board view.
+// in the Links view, unfold a board and a folder so new things are visible
 function openBmPath(b, folderId) {
-  const linksView = ui.view === "bookmarks";
-  if (linksView) setVopt("fold:bmb:" + b.id, false);
-  else b.bookmarksOpen = true;
-  for (let f = bmFolder(b, folderId), guard = 0; f && guard < 50; f = bmFolder(b, f.parentId), guard++) {
-    if (linksView) setVopt("fold:bmf:" + f.id, false);
-    else f.collapsed = false;
-  }
+  if (ui.view !== "bookmarks") return;
+  setVopt("fold:bmb:" + b.id, false);
+  for (let f = bmFolder(b, folderId), guard = 0; f && guard < 50; f = bmFolder(b, f.parentId), guard++) setVopt("fold:bmf:" + f.id, false);
 }
-// a folder's name on screen, in the Links view or on its board
-const bmFolderNameEl = (b, f) => ui.view === "bookmarks"
-  ? $(`.bmv-board[data-board="${b.id}"] .bmv-folder[data-folder="${f.id}"] .fname`)
-  : $(`.column[data-board="${b.id}"] .bm-folder[data-folder="${f.id}"] .fname`);
 function renameBmFolder(b, f) {
-  const el = bmFolderNameEl(b, f);
+  const el = $(`.bmv-board[data-board="${b.id}"] .bmv-folder[data-folder="${f.id}"] .fname`);
   if (!el) return;
-  if (ui.view === "bookmarks") el.parentElement.draggable = false;   // so the mouse can select text while naming it
+  el.parentElement.draggable = false;   // so the mouse can select text while naming it
   renameInline(el, f);
 }
 
@@ -2183,9 +2120,7 @@ function newBmFolder(b, parentId) {
 }
 
 function folderMenu(b, f, anchor) {
-  // folded on the board (f.collapsed), or in the Links view (its own fold)
-  const linksView = ui.view === "bookmarks";
-  const folded = linksView ? isFolded("bmf:" + f.id) : f.collapsed;
+  const folded = isFolded("bmf:" + f.id);
   popMenu(anchor, `
     <button data-m="rename">${ICON.edit} Rename</button>
     <button data-m="bm">${ICON.bookmark} Add link here</button>
@@ -2200,10 +2135,7 @@ function folderMenu(b, f, anchor) {
       case "files": addBmFiles(b, f.id); break;
       case "sub": newBmFolder(b, f.id); break;
       case "profile": toProfile("folder", f.id, f.name, b.name); break;
-      case "fold":
-        if (linksView) toggleFold("bmf:" + f.id);
-        else { f.collapsed = !f.collapsed; save(); }
-        renderMain(); break;
+      case "fold": toggleFold("bmf:" + f.id); renderMain(); break;
       case "delete": deleteBmFolder(b, f); break;
     }
   });
@@ -2237,25 +2169,6 @@ function deleteBmFolder(b, f) {
     save(); render();
     offerUndo(`Deleted folder “${esc(f.name)}”.`, snapshot);
   };
-}
-
-// where a dragged bookmark or folder would land: into a folder row, before a
-// bookmark (in that bookmark's folder), or at the top level of the board
-function bmDropTarget(e, col) {
-  const dst = boardById(col.dataset.board);
-  const fl = e.target.closest("li.bm-folder");
-  if (fl && col.contains(fl)) {
-    const id = fl.dataset.folder;
-    if (drag.kind === "bmf" && drag.from === dst.id && folderDescendants(dst, drag.id).has(id)) return { invalid: true };
-    return { into: id, el: fl };
-  }
-  const li = e.target.closest("li[data-bm]");
-  if (li && col.contains(li)) {
-    const x = (dst.bookmarks || []).find(y => y.id === li.dataset.bm);
-    if (drag.kind === "bmf" && x?.folderId && drag.from === dst.id && folderDescendants(dst, drag.id).has(x.folderId)) return { invalid: true };
-    return { before: li, folderId: x?.folderId || null };
-  }
-  return { folderId: null };
 }
 
 function moveBmOrFolder(src, dst, t) {
@@ -2335,6 +2248,7 @@ function editBookmark(b, id, folderId = null) {
     else { b.bookmarks ||= []; b.bookmarks.push({ id: uid(), url, title, folderId: fid }); }
     openBmPath(b, fid);
     closeModal(); save(); render();
+    if (!x && ui.view !== "bookmarks") toast(`Added to ${esc(b.name)} in Links.`, 2500);   // boards don't show theirs
   };
   o.addEventListener("keydown", e => { if (e.key === "Enter") ok(); });
   o.onclick = e => {
@@ -2652,7 +2566,8 @@ function openNote(n, { panel = null, fresh = false } = {}) {
       + `<button class="ne-add" data-open="links">${ICON.plusSm} link</button>`
       + `<button class="ne-add" data-open="contacts">${ICON.plusSm} contact</button>`
       + `<button class="ne-add" data-open="notes">${ICON.plusSm} note</button>`
-      + `<button class="ne-add" data-open="deps">${ICON.plusSm} depends on</button>`;
+      + `<button class="ne-add" data-open="deps">${ICON.plusSm} depends on</button>`
+      + addScriptBtn();
     $$("[data-open]", $("#nMeta", o)).forEach(b => b.classList.toggle("on", b.dataset.open === open));
   };
   const renderLinkChips = () => {
@@ -2677,7 +2592,7 @@ function openNote(n, { panel = null, fresh = false } = {}) {
   // the rendered note under it in a preview that folds away
   const view = $("#nView", o), src = $("#nSrc", o);
   const renderView = () => {
-    view.innerHTML = `<h1 class="nv-title">${esc(n.title || "(untitled)")}</h1>${MD.render(n.body, { tasks: true })}`;
+    view.innerHTML = `<h1 class="nv-title">${esc(n.title || "(untitled)")}</h1>${noteMd(n)}`;
   };
   // the source grows with its text, up to the height the panel allows
   const fit = () => { src.style.height = "auto"; src.style.height = `${src.scrollHeight + 2}px`; };
@@ -2702,6 +2617,7 @@ function openNote(n, { panel = null, fresh = false } = {}) {
     const at = src.value.indexOf(n.title);
     src.focus(); src.setSelectionRange(at, at + n.title.length);
   });
+  o.addEventListener("click", e => { if (e.target.closest("[data-add-script]")) addScriptTo(src); });
   // the bar over the text: buttons that add Markdown, without taking the focus
   const bar = $("#nMdBar", o);
   bar.addEventListener("mousedown", e => e.preventDefault());
@@ -3308,26 +3224,35 @@ async function openSettings() {
 // app menu, it stops itself once no page holds one - this also shows a
 // notice if taskwise has stopped while the page is still open, and reloads the
 // page when it reconnects to an updated taskwise.
+// Closed on leaving the page: the browser keeps the pages you leave in memory
+// (for Back) with their connections, and allows only six per site, so after a
+// few switches of profile a new page would be stuck loading, blank.
 (function keepAlive() {
   let offlineTimer = null;
   let version = null;
-  const es = new EventSource("/api/alive");
-  es.addEventListener("version", async e => {
-    if (version === null) { version = e.data; return; }
-    if (e.data === version) return;
-    await flush();
-    location.reload();
-  });
-  es.onopen = () => {
-    clearTimeout(offlineTimer);
-    offlineTimer = null;
-    document.body.classList.remove("app-offline");
-    checkExternal();
-    if (dirty) flush();
+  let es = null;
+  const connect = () => {
+    es = new EventSource("/api/alive");
+    es.addEventListener("version", async e => {
+      if (version === null) { version = e.data; return; }
+      if (e.data === version) return;
+      await flush();
+      location.reload();
+    });
+    es.onopen = () => {
+      clearTimeout(offlineTimer);
+      offlineTimer = null;
+      document.body.classList.remove("app-offline");
+      checkExternal();
+      if (dirty) flush();
+    };
+    es.onerror = () => {
+      if (!offlineTimer) offlineTimer = setTimeout(() => document.body.classList.add("app-offline"), 4000);
+    };
   };
-  es.onerror = () => {
-    if (!offlineTimer) offlineTimer = setTimeout(() => document.body.classList.add("app-offline"), 4000);
-  };
+  connect();
+  window.addEventListener("pagehide", () => { es.close(); clearTimeout(offlineTimer); offlineTimer = null; });
+  window.addEventListener("pageshow", e => { if (e.persisted) connect(); });   // back on a page kept in memory
 })();
 
 // ---------- update notice (see /api/update in main.py) ----------

@@ -131,8 +131,6 @@ function keepScroll(main, paint) {
   main.scrollTop = top; main.scrollLeft = left;
 }
 const vbar = html => `<div class="vbar">${html}</div>`;
-const optCheck = (k, dflt, label, title = "") =>
-  `<label class="vopt" title="${esc(title)}"><input type="checkbox" data-vopt="${k}" ${vopt(k, dflt) ? "checked" : ""}> ${label}</label>`;
 
 // ---------- 1. agenda ----------
 
@@ -405,9 +403,7 @@ function renderBookmarks(main) {
   }).join("");
   const any = ws.boards.some(b => !asleep(b) && (b.bookmarks || []).length);
   keepScroll(main, () => {
-    main.innerHTML = `<div class="vwrap bmv">${vbar(`<span class="spacer"></span>
-        ${optCheck("bmNotes", true, "Show tasks and notes")}${optCheck("bmOnlyLinked", false, "Only links with tasks or notes")}`)}
-      ${blocks || (any ? `<div class="lane-empty">No links match.</div>` : noBoardsMsg())}
+    main.innerHTML = `<div class="vwrap bmv">${blocks || (any ? `<div class="lane-empty">No links match.</div>` : noBoardsMsg())}
     </div>`;
   });
   return total;
@@ -996,9 +992,7 @@ $("#main").addEventListener("drop", e => {
   const tg = bmvTarget(e);
   if (!tg) return;
   e.preventDefault();
-  const src = boardById(drag.from), wasOpen = !!tg.board.bookmarksOpen;
-  moveBmOrFolder(src, tg.board, tg.t);
-  tg.board.bookmarksOpen = wasOpen;   // don't unfold anything on the Board view
+  moveBmOrFolder(boardById(drag.from), tg.board, tg.t);
   if (tg.t.into) setVopt("fold:bmf:" + tg.t.into, false);
   drag = null;
   clearDropMarks();

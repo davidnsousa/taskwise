@@ -27,7 +27,7 @@ LAUNCHER="$INSTALL_DIR/$COMMAND_NAME"
 APP_FILE="main.py"
 REQ_FILE="requirements.txt"
 # everything else copied to $INSTALL_DIR besides $APP_FILE and $REQ_FILE (files or dirs)
-EXTRA_FILES=(static assistant.py transfer.py capture.py askpass.sh)
+EXTRA_FILES=(static assistant.py transfer.py capture.py askpass.sh askpass.py)
 DESKTOP_FILE="/usr/local/share/applications/$COMMAND_NAME.desktop"
 ICON_FILE="/usr/local/share/icons/hicolor/scalable/apps/$COMMAND_NAME.svg"
 MENU_ENTRY=yes   # yes: install an app-menu entry, no: command only
@@ -376,6 +376,56 @@ save_installed_date() {
     fi
 }
 
+start_again() {
+    # Start what stop_running stopped; $1 is what it printed
+    local restart_args="$1"
+    if [ "$restart_args" = "-" ] && [ "$SOCKET_ACTIVATION" = yes ] && have_user_systemd \
+        && systemctl --user is-active --quiet "$SOCKET_UNIT"; then
+        # on the default port the socket starts it again as soon as an open tab reconnects
+        info "Open $COMMAND_NAME tabs reconnect to the new code by themselves"
+        return
+    fi
+    if [ -n "$restart_args" ]; then
+        # back in the background, like the app menu starts it; open tabs reconnect
+        [ "$restart_args" = "-" ] && restart_args=""
+        # shellcheck disable=SC2086
+        "$LAUNCHER" $restart_args --start
+        info "Restarted $COMMAND_NAME with the new code"
+    fi
+}
+
+run_from_note() {
+    # Whether a script in a note runs this. Stopping taskwise would then stop
+    # this script too, halfway, as it's part of the running app.
+    [ -n "${TASKWISE_RUN_DIR:-}" ] && [ -d "$TASKWISE_RUN_DIR" ]
+}
+
+restart_later() {
+    # Restart taskwise once the note's script is done, from a process outside
+    # of the app (its own systemd scope), so it isn't stopped along with it
+    local outside=(setsid)
+    have_user_systemd && outside=(setsid systemd-run --user --scope --quiet --collect)
+    "${outside[@]}" bash "$1/install.sh" --restart-after "$TASKWISE_RUN_DIR" </dev/null >/dev/null 2>&1 &
+    info "$COMMAND_NAME restarts with the new code in a moment; open tabs reconnect by themselves"
+}
+
+restart_after() {
+    # taskwise removes the run's folder when its script ends (30 min at most);
+    # then it takes a moment to save what the script printed
+    local i restart_args
+    for i in $(seq 3600); do
+        [ -d "$1" ] || break
+        sleep 0.5
+    done
+    sleep 2
+    stop_socket
+    restart_args="$(stop_running)"
+    if [ "$SOCKET_ACTIVATION" = yes ] && have_user_systemd; then
+        systemctl --user start "$SOCKET_UNIT" || true
+    fi
+    start_again "${restart_args:--}"
+}
+
 next_steps() {
     cat <<EOF
 
@@ -390,6 +440,7 @@ main() {
         "")                     ;;
         --help|-h)              usage; exit 0 ;;
         --uninstall|-R|--R)     uninstall ;;
+        --restart-after)        restart_after "${2:?}"; exit 0 ;;   # used by restart_later
         *)                      error "Unknown option $1"; usage; exit 1 ;;
     esac
 
@@ -404,8 +455,10 @@ main() {
     stage_files "$source_dir"
     # stopped only once the new files are staged, so it's down as briefly as possible
     local restart_args=""
-    stop_socket
-    if [ "$RUNNING_ON_UPDATE" = restart ]; then
+    if run_from_note; then
+        info "Running from a note: $COMMAND_NAME keeps running until this is done"
+    elif [ "$RUNNING_ON_UPDATE" = restart ]; then
+        stop_socket
         restart_args="$(stop_running)"
     elif [ -n "$(app_pids)" ]; then
         warn "$COMMAND_NAME is open - it keeps running the old version until you close and reopen it."
@@ -417,18 +470,10 @@ main() {
     install_deps
     save_installed_date "$source_dir"
     install_socket_units
-    if [ "$restart_args" = "-" ] && [ "$SOCKET_ACTIVATION" = yes ] && have_user_systemd \
-        && systemctl --user is-active --quiet "$SOCKET_UNIT"; then
-        # on the default port the socket starts it again as soon as an open tab reconnects
-        info "Open $COMMAND_NAME tabs reconnect to the new code by themselves"
-        restart_args=""
-    fi
-    if [ -n "$restart_args" ]; then
-        # back in the background, like the app menu starts it; open tabs reconnect
-        [ "$restart_args" = "-" ] && restart_args=""
-        # shellcheck disable=SC2086
-        "$LAUNCHER" $restart_args --start
-        info "Restarted $COMMAND_NAME with the new code"
+    if run_from_note; then
+        restart_later "$source_dir"
+    else
+        start_again "$restart_args"
     fi
     next_steps
 }

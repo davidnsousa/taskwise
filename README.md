@@ -85,10 +85,10 @@ an hour. To update, run `git pull` and then `./install.sh` again.
 **Boards**
 - Groups, boards and sections, with drag and drop
 - Click the name of a group, board or section to rename it. The button at the end of each header collapses it
-- New group, at the top, adds a group before the others
+- New group, in the bar, adds a group before the others
 - What has something on it comes first in every tab: groups, boards, sections, contact lists and kinds of template with nothing in them go below the others. Within each part they keep your own order
 - Collapse or hibernate groups and boards
-- Empty boards and groups collapse by themselves: in Tasks the ones without tasks or links, in Notes the ones without notes. Click one to open it; if you add nothing, it collapses again when you open another or go to another view. A task, note, link or section can be dropped straight on a collapsed board
+- Empty boards and groups collapse by themselves: in Tasks the ones without tasks, in Notes the ones without notes. Click one to open it; if you add nothing, it collapses again when you open another or go to another view. A task, note or section can be dropped straight on a collapsed board
 
 **Tasks**
 - Add with the + on any section; the new task opens straight in the task panel
@@ -117,8 +117,8 @@ an hour. To update, run `git pull` and then `./install.sh` again.
 - Each board has a folded Archive: done tasks go there, and any task can be archived
 
 **Views**
-- Board, List, Table, Agenda, Focus, Tags, Sections, Graph, Activity, Links, Notes, Contacts and Templates, on the keys 1 to 9, 0, N, C and T. Each button shows its key, like Board (1); Settings can hide them
-- The top row of tabs is Tasks, Links, Notes, Contacts and Templates. The ways of looking at the tasks (Board to Activity) are a second row, shown only under Tasks, and Tasks opens the one you used last; the keys 1 to 9 still go straight to them
+- Board, List, Table, Agenda, Focus, Tags, Sections, Graph, Activity, Notes, Links, Contacts and Templates, on the keys 1 to 9, N, 0, C and T. Each button shows its key, like Board (1); Settings can hide them
+- The top row of tabs is Tasks, Notes, Links, Contacts and Templates. The ways of looking at the tasks (Board to Activity) are a second row, shown only under Tasks, and Tasks opens the one you used last; the keys 1 to 9 still go straight to them
 - Drag a card onto another lane to change it: in Agenda its due, in Tags its tag, in Sections its section, in Focus onto Today (due today) or the tag block (adds the tag)
 - Each Agenda lane shows the days it covers under its name: Today “Fri 4 Dec”, Next week “Mon 7 – Sun 13 Dec”, Later “from Fri 1 Jan”
 - Activity: a year of squares, one per day, shaded by tasks and subtasks done; click a day to see what they were
@@ -135,18 +135,19 @@ an hour. To update, run `git pull` and then `./install.sh` again.
 - Make a task, in a note, starts a task with the note's text, tags, links and contacts. The note stays, attached to the new task
 - Contacts and the Links view show the notes a contact or link is on, next to the tasks
 
-**Scripts in notes**
-- A code block that starts with ```` ```bash run ````, ```` ```python run ```` or ```` ```js run ```` is a script: it gets a Run button, and what it prints shows under it as Markdown (lists, tables, links). On the board the card shows the output and leaves the code out. **+ script**, in an open note, adds an empty one, or ask the AI to write it
+**Scripts in notes and tasks**
+- A code block that starts with ```` ```bash run ````, ```` ```python run ```` or ```` ```js run ```` is a script: it gets a Run button, and what it prints shows under it as Markdown (lists, tables, links). On the board the card shows the output and leaves the code out. **+ script**, when editing a note or task, adds an empty one, or ask the AI to write it
 - It runs on your computer as you, in your home folder, using the bash, python3 or node installed there. `run plain` shows the output as it is, for things in columns; `run timeout=300` gives it more than the usual 60 seconds (1800 at most). Output stops at 50,000 characters
-- `run every=1h` repeats a script (`15m`, `1h`, `1d`...) while taskwise is open on its profile, starting after you run it once. A run that came due while taskwise was closed happens once when you open it. The script shows when it runs next, and Pause stops it. With several tabs open only the one you used last runs them
+- `run every=1h` repeats a script (`15m`, `1h`, `1d`...) while taskwise is open on its profile, starting after you run it once. A run that came due while taskwise was closed happens once when you open it. The script shows when it runs next, and Pause stops it. With several tabs open only the one you used last runs them. In a task it stops repeating once the task is done or archived, and the next round of a repeating task starts without the old output
 - The last output is saved with the note, with when and on which computer it ran
-- A script can use `sudo`: a window of your desktop (zenity or kdialog) shows the command and asks for your password, which goes straight to sudo. Taskwise never sees or keeps it. A repeated run never opens that window: it stops and waits for you to press Run. What runs as root can't be stopped with Stop
+- A script can run taskwise's own `./install.sh`: taskwise restarts after the script is done and its output is saved
+- A script can use `sudo`: a small window in taskwise's colours shows the command and asks for your password, which goes straight to sudo: neither the page nor the server ever has it. Without GTK it's a plain zenity or kdialog one. A repeated run never opens that window: it stops and waits for you to press Run. What runs as root can't be stopped with Stop
 - A script can do anything you can, so a new or changed one, or one newly set to repeat, is shown to you first and runs only after you OK it, once on each computer. The AI can write scripts but can't run or approve them. Stop ends a script, and so does closing the page
 
 **Links**
-- Web links and local files on each board, in nested folders. Add, rename and delete them from a board's Links fold-out or from the Links view: the + on a board or folder adds a link, local files or a folder there, a folder's ⋯ renames or deletes it (double-click its name to rename it too), and a link's ⋯ edits or deletes it
+- Web links and local files on each board, in nested folders. They show in the Links view, not on the boards in Tasks. Add, rename and delete them there: the + on a board or folder adds a link, local files or a folder there, a folder's ⋯ renames or deletes it (double-click its name to rename it too), and a link's ⋯ edits or deletes it
 - Add a link or file to a task from its right-click menu › Add link or file…, which opens the task's Links panel (pick a board link, paste a new address, or add files or a folder)
-- Drag a link onto a task (a card, a List row or a Table row, in any view) to attach it. A link, contact or list already on a task can be dragged onto another task to add it there too
+- In the Links view, drag a link onto a task to attach it. A link, contact or list already on a task can be dragged onto another task to add it there too
 - Clicking (or right-clicking) a link on a task opens its details, the same way a contact does: its address or path with a copy button and where it's kept, with Open, Open containing folder (for files), Edit and Remove from task under them. In a board's Links and the Links view each link has its menu from its ⋯ or a right-click, links typed in a task's text included
 
 **Contacts**

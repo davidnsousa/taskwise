@@ -918,8 +918,8 @@ async def api_open(request: Request):
     return {"ok": True}
 
 
-# ---------- scripts in notes ----------
-# A code block marked `run` in a note (static/scripts.js) is run here, as you,
+# ---------- scripts in notes and tasks ----------
+# A code block marked `run` in one (static/scripts.js) is run here, as you,
 # in your home folder. Boards can come from a synced folder and the AI chat
 # can write notes, so a script only runs once it was OK'd on this computer:
 # the page asks, showing the code, and the hash of what was OK'd is kept in
@@ -996,6 +996,9 @@ async def api_run(request: Request):
         # sudo finds no terminal, so it asks through this (askpass.sh)
         env["SUDO_ASKPASS"] = str(Path(__file__).resolve().parent / "askpass.sh")
         env["TASKWISE_RUN_DIR"] = folder
+        look = read_json(SETTINGS_PATH, {})   # for its window (askpass.py)
+        env["TASKWISE_ASK_FROM"] = str(payload.get("title") or "").replace("\0", "")[:200]
+        env["TASKWISE_ASK_THEME"], env["TASKWISE_ASK_SCALE"] = str(look.get("theme") or ""), str(look.get("scale") or "")
         if payload.get("auto"):
             env["TASKWISE_NO_ASK"] = "1"   # no password window out of nowhere
         script = Path(folder) / f"script{suffix}"
@@ -1104,7 +1107,7 @@ are ready-made tasks; email templates have a subject and text with {placeholders
 - If it isn't clear which board or task is meant, ask rather than guess.
 - Tasks, notes and templates can carry links (web addresses, or local files and folders by path) and contacts or contact lists; \
 new links are kept in a board's Links. Contacts, lists and tags have their own tools.
-- A note can hold scripts that the user runs with a button: a code block that starts with ```bash run, ```python run or ```js run \
+- A note or a task can hold scripts that the user runs with a button: a code block that starts with ```bash run, ```python run or ```js run \
 (the word run is what makes it a script). It runs on the user's computer, in their home folder, with no input and 60 seconds \
 (`run timeout=300` for more), and what it prints shows under it as Markdown, so print lists or tables; with `run plain` it shows as it is. \
 `run every=1h` (m, h or d) repeats it while taskwise is open, once the user has OK'd it: only when they ask for that. \

@@ -16,10 +16,10 @@
        templates; then the ways of looking at the tasks, shown only while
        Tasks is picked. data-key is the key for each (1-9, 0, N, C, T) -->
   <div class="segs" id="viewSeg">
-    <div class="seg seg-places" role="group" aria-label="Tasks, links, notes, contacts and templates">
+    <div class="seg seg-places" role="group" aria-label="Tasks, notes, links, contacts and templates">
       <button data-view="tasks" title="Tasks: the board and the other ways of looking at tasks (1-9)"><svg class="ic" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="m8 12 3 3 5-6"/></svg>Tasks</button>
-      <button data-view="bookmarks" data-key="0" title="Links: every board's links with their tasks; drag to organize (0)"><svg class="ic" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/></svg>Links</button>
       <button data-view="notes" data-key="n" title="Notes: things to keep that aren't tasks (N)"><svg class="ic" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 3h14a2 2 0 0 1 2 2v9l-7 7H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/><path d="M14 21v-7h7"/></svg>Notes</button>
+      <button data-view="bookmarks" data-key="0" title="Links: every board's links with their tasks; drag to organize (0)"><svg class="ic" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/></svg>Links</button>
       <button data-view="contacts" data-key="c" title="Contacts: people and lists you can add to tasks and email (C)"><svg class="ic" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8.5" r="3"/><path d="M3 19.5c.6-3 2.9-4.8 6-4.8s5.4 1.8 6 4.8"/><path d="M16 5.6a3 3 0 0 1 0 5.8M17.5 14.9c1.9.6 3.1 2.2 3.5 4.6"/></svg>Contacts</button>
       <button data-view="templates" data-key="t" title="Templates: ready-made tasks and emails to start new ones from (T)"><svg class="ic" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg>Templates</button>
     </div>
@@ -68,12 +68,15 @@
   <select id="sectionFilter" title="Filter by section - sections with the same name on different boards show together"></select>
   <select id="sortPick" title="Order of the tasks"></select>
   <label class="vopt" id="showDoneWrap" title="Show done tasks here too (Board keeps them in each board's Archive)"><input type="checkbox" id="showDone"> Show done</label>
+  <label class="vopt" data-only="bookmarks" title="Under each link, the tasks and notes it's on"><input type="checkbox" id="bmNotes"> Show tasks and notes</label>
+  <label class="vopt" data-only="bookmarks" title="Hide the links no task or note has"><input type="checkbox" id="bmOnlyLinked"> Only links with tasks or notes</label>
   <div class="tag-filters" id="tagFilters"></div>
   <span id="activeChips"></span>
   <button id="clearFilters" class="ghost">Clear filters</button>
   <div class="spacer"></div>
   <button id="outOfSight" class="ghost out-of-sight" title="Open the sidebar to see and wake them"></button>
   <span id="count"></span>
+  <button class="new-group" id="newGroup" title="Add a group of boards"></button>
 </div>
 <!-- in the Contacts view, in place of the task filters -->
 <div id="ctFilters" hidden>
@@ -98,6 +101,7 @@
     <select id="inCols"><option value="">Auto</option><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option></select></label>
   <label class="vopt" title="Boards: the notes on the same groups and boards as your tasks. Grid: all of them together">Layout
     <select id="inLayout"><option value="boards">Boards</option><option value="grid">Grid</option></select></label>
+  <button class="new-group" id="inNewGroup" title="Add a group of boards"></button>
 </div>
 <div class="banner" id="offline">Taskwise has stopped — start it again from the app menu (or run <code>taskwise --open</code>); this page reconnects by itself.</div>
 <div class="banner" id="conflict">

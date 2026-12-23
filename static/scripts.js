@@ -1,4 +1,4 @@
-// Scripts in notes: a code block marked `run` gets a Run button, and what the
+// Scripts in notes and tasks: a code block marked `run` gets a Run button, and what the
 // script prints is shown under it as Markdown.
 //
 //   ```bash run              bash, python or js
@@ -10,7 +10,7 @@
 // It only runs a script that was OK'd on this computer: a new or changed one
 // is shown with its code first, whoever wrote it (the AI, another machine).
 //
-// The last output is kept on the note: x.runs[key] = { out, code, why, at,
+// The last output is kept on the note or task: x.runs[key] = { out, code, why, at,
 // ms, host }, where key stands for the block's language and code, so an edited
 // script starts with none. x.paused[key] stops one that repeats.
 //
@@ -46,7 +46,13 @@ function scriptsIn(body) {
   return found;
 }
 
-// what's going on now, by "note id:script key": { ask } waiting for the OK,
+// the note or task a script is in, and whether repeated ones still run in it:
+// not once a task is done or archived, nor on a hibernating board
+const scriptHome = id => info(id) || note(id);
+const isTask = x => ws.notes.includes(x);
+const repeatsIn = x => (isTask(x) ? !inArchive(x) && !asleep(boardOf(x)) : infoAwake(x));
+
+// what's going on now, by "note or task id:script key": { ask } waiting for the OK,
 // or { id, ctl, out } running
 const scriptNow = new Map();
 
@@ -55,7 +61,7 @@ const scriptNow = new Map();
 const scriptTried = new Map(), scriptNoOk = new Map();
 const nextRun = (at, s, last) => Math.max(last.at, scriptTried.get(at) || 0) + s.every;
 
-// a note's text, with its scripts. card: on a card the code stays out of sight
+// the text of a note or task, with its scripts. card: on a card the code stays out of sight
 const noteMd = (x, card = false) => MD.render(x.body, { tasks: true, script: (i, c) => { const s = scriptOf(i, c); return s && scriptHtml(x, s, card); } });
 
 const outText = s => s.replace(/\x1b\[[0-9;?]*[A-Za-z]|\x1b\][^\x07]*\x07/g, "").replace(/\r\n/g, "\n").replace(/^.*\r(?=.)/gm, "").trimEnd();
@@ -67,6 +73,7 @@ function repeatText(x, s, last) {
   const at = `${x.id}:${s.key}`;
   if (s.badEvery) return "every= not understood: use 15m, 1h or 1d";
   if (!s.every) return "";
+  if (isTask(x) && inArchive(x)) return `won't repeat: the task is ${isDone(x) ? "done" : "archived"}`;
   if (x.paused?.[s.key]) return "paused";
   if (last?.why === "password") return "";
   if (!last) return "starts once you run it";
@@ -86,13 +93,22 @@ function scriptHtml(x, s, card) {
   const state = now?.ask ? "" : now ? "running…" : !last ? "not run yet"
     : `${failed ? `<b>${why}</b> · ` : ""}<span title="${esc(new Date(last.at * 1000).toLocaleString())}">${ranAt(last.at)}</span>${last.host ? ` on ${esc(last.host)}` : ""}`;
   return `<div class="scr ${failed && !now ? "failed" : ""}" data-scr="${x.id}:${s.key}" data-scr-card="${card ? 1 : ""}">
-    <div class="scr-head"><span class="scr-lang">${SCRIPT_NAMES[s.lang]}</span>${s.every ? `<span class="scr-rep ${x.paused?.[s.key] ? "off" : ""}" title="Runs again by itself every ${s.everyText}, while taskwise is open">${ICON.repeat}repeats every ${s.everyText}</span>` : ""}<span class="scr-state">${state}${rep ? ` · ${rep}` : ""}</span><span class="spacer"></span>
+    <div class="scr-head"><span class="scr-lang">${SCRIPT_NAMES[s.lang]}</span>${s.every ? `<span class="scr-rep ${x.paused?.[s.key] || (isTask(x) && inArchive(x)) ? "off" : ""}" title="Runs again by itself every ${s.everyText}, while taskwise is open">${ICON.repeat}repeats every ${s.everyText}</span>` : ""}<span class="scr-state">${state}${rep ? ` · ${rep}` : ""}</span><span class="spacer"></span>
       ${s.every && last && !now ? btn("pause", x.paused?.[s.key] ? "Resume" : "Pause", "ghost") : ""}${now?.ask ? "" : now ? btn("stop", "Stop") : btn("run", last ? "Run again" : "Run")}</div>
     ${now?.ask ? `<div class="scr-ask"><b>This script is new or changed on this computer.</b> It can do anything you can do, deleting files included. Read it before you run it.${s.every ? ` <b>It will run again by itself every ${s.everyText}</b> while taskwise is open.` : ""}${code}
       <div class="scr-acts">${btn("ok", "Run it", "primary")}${btn("no", "Cancel")}</div></div>`
       : card ? "" : `<details${last || now ? "" : " open"}><summary>Script</summary>${code}</details>`}
     ${now?.ask || out == null ? "" : `<div class="scr-out">${!body ? `<p class="muted">${now ? "Nothing printed yet" : "It printed nothing"}</p>` : s.plain ? `<pre><code>${esc(body)}</code></pre>` : MD.render(body)}</div>`}
   </div>`;
+}
+// "+ script" in the editors: a block for one at the end, with the cursor in it
+const addScriptBtn = () => `<button class="ne-add" data-add-script title="A script that runs on this computer, with its output shown here">${ICON.plusSm} script</button>`;
+function addScriptTo(src) {
+  const text = src.value.trimEnd(), start = "\n\n```bash run\n";
+  src.value = `${text}${start}\n\`\`\`\n`;
+  src.focus();
+  src.setSelectionRange(text.length + start.length, text.length + start.length);
+  src.oninput();
 }
 // draw a script again wherever it shows: its card, the open note
 function paintScript(x, s) {
@@ -112,14 +128,14 @@ async function runScript(id, s, { approve = false, auto = false } = {}) {
   if (was && (auto || !was.ask)) return;   // running already, or asking
   scriptTried.set(at, nowSec());
   const now = { id: uid(), out: "" };
-  const paint = () => { const x = info(id); if (x) paintScript(x, s); };
+  const paint = () => { const x = scriptHome(id); if (x) paintScript(x, s); };
   scriptNow.set(at, now); paint();
   let end = null, error = "";
   try {
     const res = await fetch("/api/run", { method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ id: now.id, lang: s.lang, code: s.code, timeout: s.timeout, every: s.every, approve, auto }) });
+      body: JSON.stringify({ id: now.id, lang: s.lang, code: s.code, timeout: s.timeout, every: s.every, approve, auto, title: scriptHome(id)?.title || "" }) });
     if (auto && (res.status === 409 || res.status === 423)) {
-      if (res.status === 409) scriptNoOk.set(at, info(id)?.runs?.[s.key]?.at);
+      if (res.status === 409) scriptNoOk.set(at, scriptHome(id)?.runs?.[s.key]?.at);
       scriptNow.delete(at); paint(); return;
     }
     if (res.status === 409) { scriptNow.set(at, { ask: true }); paint(); return; }
@@ -143,7 +159,7 @@ async function runScript(id, s, { approve = false, auto = false } = {}) {
     }
   } catch { error = "Lost the connection to taskwise."; }
   scriptNow.delete(at);
-  const x = info(id);   // the board may have been loaded again meanwhile
+  const x = scriptHome(id);   // the board may have been loaded again meanwhile
   if (!x) return;
   if (end?.why === "password" && x.runs?.[s.key]) {   // a repeated one stops there, and keeps what it printed last
     x.runs = { ...x.runs, [s.key]: { ...x.runs[s.key], why: "password" } };
@@ -165,7 +181,7 @@ document.addEventListener("click", e => {
   const act = e.target.closest("[data-scr-act]")?.dataset.scrAct;
   if (!act) { if (e.target.closest(".scr-ask")) e.stopPropagation(); return; }   // reading the code
   e.preventDefault(); e.stopPropagation();
-  const [id, key] = el.dataset.scr.split(":"), x = info(id), s = x && scriptsIn(x.body).find(y => y.key === key);
+  const [id, key] = el.dataset.scr.split(":"), x = scriptHome(id), s = x && scriptsIn(x.body).find(y => y.key === key);
   if (!s) return;
   if (act === "run") runScript(id, s);
   else if (act === "ok") runScript(id, s, { approve: true });
@@ -192,8 +208,8 @@ function takeClock(steal) {
 }
 function runDue() {
   if (!scriptClock || !ws || $("#conflict").classList.contains("show")) return;
-  for (const x of ws.infoNotes) {
-    if (!x.runs || !infoAwake(x)) continue;
+  for (const x of [...ws.infoNotes, ...ws.notes]) {
+    if (!x.runs || !repeatsIn(x)) continue;
     for (const s of scriptsIn(x.body)) {
       const last = x.runs[s.key], at = `${x.id}:${s.key}`;
       if (!s.every || !last || last.why === "password" || x.paused?.[s.key] || scriptNoOk.get(at) === last.at) continue;

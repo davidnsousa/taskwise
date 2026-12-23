@@ -120,6 +120,7 @@ function renderInfoFilters(shown, all) {
   $("#inLayout").value = infoBoards() ? "boards" : "grid";
   $("#inCols").value = String(vopt("inCols", ""));
   $("#inColsWrap").hidden = infoBoards() && !infoFilter.board;   // the boards have one each
+  $("#inNewGroup").hidden = !infoBoards() || !!infoFilter.board;
   $("#inCount").textContent = `${shown === all.length ? "" : `${shown} of `}${all.length} note${all.length === 1 ? "" : "s"}`;
 }
 document.getElementById("inSearch").addEventListener("input", e => { infoFilter.q = e.target.value; renderMain(); });
@@ -174,7 +175,6 @@ function infoBoardsHtml(all, shown) {
   const groups = infoFilter.board === "none" ? [] : only ? [group(only.groupId)] : placed(ws.groups.filter(g => !g.hibernated));
   const folded = isFolded("inLoose") && !infoFilter.board;
   return `<div class="canvas ${only ? "in-only" : ""}">
-    ${infoFilter.board || !ws.boards.length ? "" : addGroupBtn}
     ${loose.length ? `<section class="in-loose ${folded ? "folded" : ""}">
       <div class="in-loose-head" data-iact="fold-loose" title="Notes on no board · drag one onto a board to put it there">
         <h3>On no board</h3><span class="n">${loose.length}</span><span class="spacer"></span><span class="arrow">${ICON.chevron}</span></div>
@@ -199,7 +199,6 @@ function renderInfos(main) {
     </div>`;
   });
   packInfos(main.querySelector(".in-grid"));
-  $("#addGroupBtn")?.addEventListener("click", addGroup);
   $("#firstBoard")?.addEventListener("click", () => addBoard());
 }
 
@@ -492,7 +491,7 @@ function openInfo(x, { panel = null, fresh = false, back = null } = {}) {
   const renderMeta = () => {
     $("#iMeta", o).innerHTML = x.tags.map(t => `<button class="pill ne-chip" data-open="tags" style="--tc:${tagInfo(t).color}">${esc(t)}${tagX(t)}</button>`).join("")
       + `<button class="ne-add" data-open="tags">${ICON.plusSm} tag</button><button class="ne-add" data-open="links">${ICON.plusSm} link</button><button class="ne-add" data-open="contacts">${ICON.plusSm} contact</button>`
-      + `<button class="ne-add" data-add-script title="A script that runs on this computer, with its output shown in the note">${ICON.plusSm} script</button>`;
+      + addScriptBtn();
     $$("[data-open]", $("#iMeta", o)).forEach(b => b.classList.toggle("on", b.dataset.open === open));
   };
   const renderTags = () => {
@@ -570,16 +569,8 @@ function openInfo(x, { panel = null, fresh = false, back = null } = {}) {
     $("#nNewTag", o).focus();
   });
 
-  // a block for a script, at the end, with the cursor in it
-  const addScript = () => {
-    const text = src.value.trimEnd(), start = "\n\n```bash run\n";
-    src.value = `${text}${start}\n\`\`\`\n`;
-    src.focus();
-    src.setSelectionRange(text.length + start.length, text.length + start.length);
-    src.oninput();
-  };
   o.addEventListener("click", e => {
-    if (e.target.closest("[data-add-script]")) { addScript(); return; }
+    if (e.target.closest("[data-add-script]")) { addScriptTo(src); return; }
     const un = e.target.closest("[data-untag]"), off = e.target.closest("[data-unnote]"), go = e.target.closest("[data-goto]"), b = e.target.closest("[data-open]");
     if (un) setTags(x.tags.filter(t => t !== un.dataset.untag));
     else if (off) { const n = note(off.dataset.unnote); if (n) { detachInfo(n, x.id); n.updated = nowSec(); save(); renderTasks(); } }

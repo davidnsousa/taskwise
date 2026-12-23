@@ -18,10 +18,6 @@ if [ -d "$dir" ]; then
     trap 'rm -f "$dir/asking"' EXIT
 fi
 
-# the command that asks, as sudo was given it
-command=$(tr '\0' ' ' < "/proc/$PPID/cmdline" 2>/dev/null | tr -d '\000-\037')
-[ "${#command}" -gt 400 ] && command="${command:0:400}… (cut short)"
-
 # sudo asks again after a wrong password
 again=""
 [ -d "$dir" ] && [ -e "$dir/asked-$PPID" ] && again=1
@@ -31,7 +27,7 @@ again=""
 here="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")"
 for python in /usr/bin/python3 python3; do
     command -v "$python" >/dev/null || continue
-    TASKWISE_ASK_COMMAND="$command" TASKWISE_ASK_AGAIN="$again" "$python" -I "$here/askpass.py" "${1:-}" 2>/dev/null
+    TASKWISE_ASK_AGAIN="$again" "$python" -I "$here/askpass.py" "${1:-}" 2>/dev/null
     status=$?
     [ "$status" -eq 0 ] && exit 0
     [ "$status" -eq 1 ] && exit 1
@@ -39,9 +35,7 @@ for python in /usr/bin/python3 python3; do
 done
 
 # else the desktop's own dialog
-text="A script in Taskwise wants to run this as administrator:
-
-${command:-sudo}
+text="A script in Taskwise wants administrator rights.
 
 ${1:-Password:}"
 

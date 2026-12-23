@@ -141,7 +141,7 @@ an hour. To update, run `git pull` and then `./install.sh` again.
 - `run every=1h` repeats a script (`15m`, `1h`, `1d`...) while taskwise is open on its profile, starting after you run it once. A run that came due while taskwise was closed happens once when you open it. The script shows when it runs next, and Pause stops it. With several tabs open only the one you used last runs them. In a task it stops repeating once the task is done or archived, and the next round of a repeating task starts without the old output
 - The last output is saved with the note, with when and on which computer it ran
 - A script can run taskwise's own `./install.sh`: taskwise restarts after the script is done and its output is saved
-- A script can use `sudo`: a small window in taskwise's colours shows the command and asks for your password, which goes straight to sudo: neither the page nor the server ever has it. Without GTK it's a plain zenity or kdialog one. A repeated run never opens that window: it stops and waits for you to press Run. What runs as root can't be stopped with Stop
+- A script can use `sudo`: a small window in taskwise's colours asks for your password, which goes straight to sudo: neither the page nor the server ever has it. Without GTK it's a plain zenity or kdialog one. A repeated run never opens that window: it stops and waits for you to press Run. What runs as root can't be stopped with Stop
 - A script can do anything you can, so a new or changed one, or one newly set to repeat, is shown to you first and runs only after you OK it, once on each computer. The AI can write scripts but can't run or approve them. Stop ends a script, and so does closing the page
 
 **Links**

@@ -9,9 +9,10 @@ Run it with the system's Python: the bindings to GTK aren't in taskwise's
 venv. Exits with 0 and the password, 1 when cancelled, 3 when the
 window can't be shown (no GTK, say): askpass.sh then uses a plain dialog.
 
-What it shows comes in the environment: TASKWISE_ASK_COMMAND (what sudo will
-run), TASKWISE_ASK_FROM (the note or task), TASKWISE_ASK_THEME,
-TASKWISE_ASK_SCALE and TASKWISE_ASK_AGAIN (the last password was wrong).
+What it shows comes in the environment: TASKWISE_ASK_FROM (the note or
+task), TASKWISE_ASK_THEME, TASKWISE_ASK_SCALE and TASKWISE_ASK_AGAIN (the
+last password was wrong). Not the command: sudo remembers the password for
+the script's next ones too, so showing the first alone would mislead.
 """
 
 import ctypes
@@ -63,8 +64,6 @@ CSS = """
 #ask .muted { color: %(muted)s; }
 #ask .hint { color: %(faint)s; font-size: 0.88em; }
 #ask .wrong { color: %(danger)s; font-weight: 600; }
-#ask .command { background: %(chip)s; border-radius: 8px; padding: 10px 12px; }
-#ask .command label { font-family: monospace; font-size: 0.96em; }
 #ask entry { background: %(card)s; background-image: none; color: %(text)s; caret-color: %(text)s; border: 1px solid %(border-strong)s;
   border-radius: 8px; padding: 0 11px; min-height: 36px; box-shadow: none; outline: none; }
 #ask entry:focus { border-color: %(accent)s; box-shadow: 0 0 0 1px %(accent)s; }
@@ -119,16 +118,9 @@ def content(Gtk, Gdk, GdkPixbuf, Pango, done):
     titles.pack_start(label("Administrator password", "title"), False, False, 0)
     source = " ".join((env("TASKWISE_ASK_FROM") or "").split())
     source = source[:80] + "…" if len(source) > 80 else source
-    titles.pack_start(label(f"The script in “{source}” wants to run:" if source else "A script in Taskwise wants to run:", "muted"), False, False, 0)
+    titles.pack_start(label(f"For the script in “{source}”" if source else "For a script in Taskwise", "muted"), False, False, 0)
     head.pack_start(titles, True, True, 0)
     inner.pack_start(head, False, False, 0)
-
-    command = Gtk.Box()
-    command.get_style_context().add_class("command")
-    text = label(env("TASKWISE_ASK_COMMAND") or "sudo")
-    text.set_selectable(False)
-    command.pack_start(text, True, True, 0)
-    inner.pack_start(command, False, False, 0)
 
     who = re.search(r"password for ([^:]+)", sys.argv[1] if len(sys.argv) > 1 else "")
     field = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
@@ -161,6 +153,7 @@ def main():
     try:
         import gi
         gi.require_version("Gtk", "3.0")
+        gi.require_version("Gdk", "3.0")   # else it takes GTK 4's, where that is installed too
         from gi.repository import Gdk, GdkPixbuf, GLib, Gtk, Pango
     except (ImportError, ValueError):
         return 3

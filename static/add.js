@@ -31,7 +31,7 @@ function openAdd(raw = "") {
   // in running text what's around an address isn't a name
   const people = parseContacts(text).rows.map(r => ({ ...r, name: r.name.length <= 60 && r.name.split(" ").length <= 6 ? r.name : "" }));
   adding = { text, people, kind: null, made: null };
-  addAs(addGuess(text, people));
+  addAs(!text && !POPUP && ui.view === "notes" ? "note" : addGuess(text, people));
 }
 
 // the board a task or link goes to: the one the app would pick, or a new "Inbox"
@@ -68,7 +68,7 @@ function addAs(kind) {
     if (text) { save(); render(); }
     openNote(n, { fresh: true });
   } else if (kind === "note") {
-    const x = makeInfo({ title, body });
+    const x = makeInfo({ title, body, boardId: (ui.view === "notes" && boardById(infoFilter.board)?.id) || null });   // on the board Notes shows
     s.made = { kind, x };
     if (text) save();
     openInfo(x, { fresh: true });

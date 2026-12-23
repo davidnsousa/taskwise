@@ -119,8 +119,8 @@ function openAbout(kind, id) {
     case "board": case "section": {
       const b = kind === "board" ? ws.boards.find(b => b.id === id) : ws.boards.find(b => (b.sections || []).some(s => s.id === id));
       if (!b) return gone();
-      ui.view = "board"; saveSettings(); render();
-      $(`.column[data-board="${b.id}"]`)?.scrollIntoView({ behavior: "smooth", inline: "start", block: "nearest" });
+      ui.view = "board"; saveSettings();
+      revealBoard(b);
       return;
     }
     case "templates": ui.view = "templates"; saveSettings(); render(); return;

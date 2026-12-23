@@ -862,9 +862,19 @@ function canSwap(a, b, kind) {
 }
 // run after each render of the main area
 function addMoveArrows() {
+  const btn = (dir, on) => `<button class="ghost icon" data-move="${dir}" draggable="false" ${on ? "" : "disabled"} title="Move ${dir < 0 ? "up" : "down"}" aria-label="Move ${dir < 0 ? "up" : "down"}">${dir < 0 ? ICON.up : ICON.down}</button>`;
+  if (ui.view === "notes") {
+    for (const list of $$(INFO_LISTS, $("#main"))) {
+      const els = $$(":scope > .in-card", list), xs = els.map(el => info(el.dataset.info));
+      els.forEach((el, i) => {
+        const up = canSwapInfos(xs[i], xs[i - 1]), down = canSwapInfos(xs[i], xs[i + 1]);
+        if (up || down) el.insertAdjacentHTML("beforeend", `<span class="move-arrows">${btn(-1, up)}${btn(1, down)}</span>`);
+      });
+    }
+    return;
+  }
   if (!SORT_VIEWS.includes(ui.view)) return;
   const byId = new Map(ws.notes.map(n => [n.id, n]));
-  const btn = (dir, on) => `<button class="ghost icon" data-move="${dir}" draggable="false" ${on ? "" : "disabled"} title="Move ${dir < 0 ? "up" : "down"}" aria-label="Move ${dir < 0 ? "up" : "down"}">${dir < 0 ? ICON.up : ICON.down}</button>`;
   for (const list of $$(MOVE_LISTS, $("#main"))) {
     const els = $$(":scope > [data-note]", list), notes = els.map(el => byId.get(el.dataset.note)), kind = moveKind(list);
     els.forEach((el, i) => {
@@ -876,6 +886,7 @@ function addMoveArrows() {
 }
 // returns the element of the moved task after the render, or null if it can't move
 function moveNote(el, dir) {
+  if (el.dataset.info) return stepInfo(el, dir);   // a note, in the Notes view
   const list = el.parentElement, els = $$(":scope > [data-note]", list);
   const n = note(el.dataset.note), m = note(els[els.indexOf(el) + dir]?.dataset.note);
   return canSwap(n, m, moveKind(list)) ? placeBeside(list, n, m, dir > 0) : null;
@@ -912,7 +923,7 @@ document.addEventListener("click", e => {
   if (!b && !again && !e.target.closest?.(".move-arrows")) { stopMoving(); return; }
   e.preventDefault(); e.stopPropagation();
   if (!b && !again) return;   // between the arrows
-  const from = again ? moving : { el: b.closest("[data-note]"), dir: +b.dataset.move, x: e.clientX, y: e.clientY };
+  const from = again ? moving : { el: b.closest("[data-note], [data-info]"), dir: +b.dataset.move, x: e.clientX, y: e.clientY };
   const el = moveNote(from.el, from.dir);
   if (!el) { if (again) moving.t = Date.now(); return; }   // already at the end
   stopMoving();

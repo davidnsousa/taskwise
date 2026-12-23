@@ -72,7 +72,7 @@
   <span id="activeChips"></span>
   <button id="clearFilters" class="ghost">Clear filters</button>
   <div class="spacer"></div>
-  <button id="outOfSight" class="ghost" title="Open the sidebar to see and wake them"></button>
+  <button id="outOfSight" class="ghost out-of-sight" title="Open the sidebar to see and wake them"></button>
   <span id="count"></span>
 </div>
 <!-- in the Contacts view, in place of the task filters -->
@@ -88,10 +88,16 @@
 <div id="inFilters" hidden>
   <input id="inSearch" type="search" placeholder="Search notes…  ( / )">
   <select id="inBoard" title="Filter by board"></select>
+  <select id="inSort" title="Order of the notes (pinned ones stay on top)"></select>
   <div class="tag-filters" id="inTags"></div>
   <button id="inClear" class="ghost">Clear filters</button>
   <div class="spacer"></div>
+  <button id="inOutOfSight" class="ghost out-of-sight" title="Open the sidebar to see and wake them"></button>
   <span id="inCount"></span>
+  <label class="vopt" id="inColsWrap" title="How many columns of notes (Auto fits as many as the width allows)">Columns
+    <select id="inCols"><option value="">Auto</option><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option></select></label>
+  <label class="vopt" title="Boards: the notes on the same groups and boards as your tasks. Grid: all of them together">Layout
+    <select id="inLayout"><option value="boards">Boards</option><option value="grid">Grid</option></select></label>
 </div>
 <div class="banner" id="offline">Taskwise has stopped — start it again from the app menu (or run <code>taskwise --open</code>); this page reconnects by itself.</div>
 <div class="banner" id="conflict">

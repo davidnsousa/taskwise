@@ -27,11 +27,19 @@ const infosWithContact = id => ws.infoNotes.filter(x => infoAwake(x) && (x.conta
 // tags that say how a task is going mean nothing on a note
 const infoTag = t => t !== "done" && t !== WAITING;
 const linkText = x => (x.links || []).map(id => { const l = bookmark(id); return l ? `${l.b.title} ${l.b.url}` : ""; }).join(" ");
-const infoText = x => `${x.title} ${x.body} ${(x.tags || []).join(" ")} ${boardOf(x)?.name || ""} ${linkText(x)} ${contactText(x)}`.toLowerCase();
+const infoText = x => `${x.title} ${x.body} ${(x.tags || []).join(" ")} ${boardOf(x)?.name || ""} ${group(boardOf(x)?.groupId)?.name || ""} ${linkText(x)} ${contactText(x)}`.toLowerCase();
 // pinned first; then the order they were dragged into, with notes that have
 // none yet (new ones) at the top, newest first
 const infoSorted = list => [...list].sort((a, b) => !!b.pinned - !!a.pinned
   || (a.order != null) - (b.order != null) || (a.order ?? 0) - (b.order ?? 0) || (b.updated || 0) - (a.updated || 0));
+// the order picked in the Notes bar, pinned still first. Kept apart from the
+// tasks' one; "manual" is infoSorted
+const INFO_SORTS = ["manual", "title", "newest", "oldest", "edited"];
+const infoOrder = () => (INFO_SORTS.includes(vopt("inSort", "manual")) ? vopt("inSort", "manual") : "manual");
+function infoInOrder(list) {
+  const cmp = SORT_CMP[infoOrder()], base = infoSorted(list);
+  return cmp ? base.sort((a, b) => !!b.pinned - !!a.pinned || cmp(a, b)) : base;
+}
 const infoDot = x => `<span class="dot" style="background:${boardOf(x)?.color || "var(--faint)"}"></span>`;
 
 function makeInfo(preset = {}) {
@@ -103,11 +111,20 @@ function renderInfoFilters(shown, all) {
     const title = mode === 1 ? "showing only notes with this tag - click to hide them instead" : mode === -1 ? "hiding notes with this tag - click to clear" : "click: only notes with this tag";
     return `<button class="ftag ${mode === 1 ? "inc" : mode === -1 ? "exc" : ""}" data-tag="${esc(t.name)}" style="--tc:${t.color}" title="${title}"><span class="sw"></span>${esc(t.name)}</button>`;
   }).join("");
+  $("#inSort").innerHTML = INFO_SORTS.map(k => `<option value="${k}">Sort: ${SORTS[k]}</option>`).join("");
+  $("#inSort").value = infoOrder();
+  // remembered, like the tasks' filters
+  if (JSON.stringify(infoFilter) !== JSON.stringify(vopt("inFilter", { q: "", board: "", tags: {} }))) setVopt("inFilter", structuredClone(infoFilter));
+  renderOutOfSight();
   $("#inClear").hidden = !infoFiltered();
+  $("#inLayout").value = infoBoards() ? "boards" : "grid";
+  $("#inCols").value = String(vopt("inCols", ""));
+  $("#inColsWrap").hidden = infoBoards() && !infoFilter.board;   // the boards have one each
   $("#inCount").textContent = `${shown === all.length ? "" : `${shown} of `}${all.length} note${all.length === 1 ? "" : "s"}`;
 }
 document.getElementById("inSearch").addEventListener("input", e => { infoFilter.q = e.target.value; renderMain(); });
 document.getElementById("inBoard").addEventListener("change", e => { infoFilter.board = e.target.value; renderMain(); });
+for (const k of ["inLayout", "inCols", "inSort"]) document.getElementById(k).addEventListener("change", e => { setVopt(k, e.target.value); renderMain(); });
 document.getElementById("inClear").addEventListener("click", () => { Object.assign(infoFilter, { q: "", board: "", tags: {} }); renderMain(); });
 document.getElementById("inTags").addEventListener("click", e => {
   const t = e.target.closest(".ftag")?.dataset.tag; if (!t) return;
@@ -116,7 +133,7 @@ document.getElementById("inTags").addEventListener("click", e => {
   renderMain();
 });
 
-function infoCard(x) {
+function infoCard(x, { showBoard = true } = {}) {
   const b = boardOf(x), on = tasksWithInfo(x.id).length;
   return `<div class="tpl-card in-card ${x.pinned ? "pinned" : ""}" data-info="${x.id}" tabindex="0" draggable="true" title="Drag to move it">
     <div class="in-head"><div class="title">${esc(infoTitle(x))}</div>
@@ -125,28 +142,65 @@ function infoCard(x) {
     ${(x.body || "").trim() ? `<div class="body md">${MD.render(x.body, { tasks: true })}</div>` : ""}
     ${(x.tags || []).length ? `<div class="meta">${tagPills(x)}</div>` : ""}
     ${attachRow(x)}
-    <div class="in-foot">${b ? `<span class="in-board">${infoDot(x)}${esc(b.name)}</span>` : ""}${on ? `<span class="nlinks" title="Attached to ${on} task${on === 1 ? "" : "s"}">${ICON.tasks}${on}</span>` : ""}
+    <div class="in-foot">${b && showBoard ? `<span class="in-board">${infoDot(x)}${esc(b.name)}</span>` : ""}${on ? `<span class="nlinks" title="Attached to ${on} task${on === 1 ? "" : "s"}">${ICON.tasks}${on}</span>` : ""}
       <span class="spacer"></span><span title="last edited">${ago(x.updated)}</span></div>
   </div>`;
+}
+// Two layouts: Boards, the same groups and boards as the tasks', each with its
+// notes (and the notes on no board above them), or Grid, all in one grid
+const infoBoards = () => vopt("inLayout", "boards") !== "grid";
+const infoGrid = (list, opts) => `<div class="tpl-grid in-grid">${list.map(x => infoCard(x, opts)).join("")}</div>`;
+// a board with its notes. Shown alone it has the whole width, so its notes
+// pack into columns
+function infoColumn(b, all, shown, alone) {
+  const total = all.filter(x => x.boardId === b.id).length, list = shown.filter(x => x.boardId === b.id);
+  return `<section class="column in-col" data-board="${b.id}" style="--pc:${b.color || "var(--border)"}">
+    <div class="col-head" ${alone ? "" : `title="drag to move the board"`}>
+      <span class="grip">${ICON.grip}</span>
+      <span class="dot"></span>
+      <h2 title="click to rename">${esc(b.name)}</h2><span class="spacer"></span>
+      <span class="n">${list.length === total ? total : `${list.length}/${total}`}</span>
+      <button class="ghost icon" data-iact="new" title="Add a note to this board">${ICON.plusSm}</button>
+      <button class="ghost icon" data-act="board-menu" title="Board menu">${ICON.more}</button>
+      ${alone ? "" : foldBtn}
+    </div>
+    ${alone && list.length ? infoGrid(list, { showBoard: false })
+      : `<div class="in-list">${list.map(x => infoCard(x, { showBoard: false })).join("") || `<div class="lane-empty">${total ? "No notes match" : "No notes yet"}</div>`}</div>`}
+  </section>`;
+}
+function infoBoardsHtml(all, shown) {
+  const only = boardById(infoFilter.board) || null;
+  const loose = only ? [] : shown.filter(x => !x.boardId);
+  const groups = infoFilter.board === "none" ? [] : only ? [group(only.groupId)] : ws.groups.filter(g => !g.hibernated);
+  const folded = isFolded("inLoose") && !infoFilter.board;
+  return `<div class="canvas ${only ? "in-only" : ""}">
+    ${infoFilter.board || !ws.boards.length ? "" : addGroupBtn}
+    ${loose.length ? `<section class="in-loose ${folded ? "folded" : ""}">
+      <div class="in-loose-head" data-iact="fold-loose" title="Notes on no board · drag one onto a board to put it there">
+        <h3>On no board</h3><span class="n">${loose.length}</span><span class="spacer"></span><span class="arrow">${ICON.chevron}</span></div>
+      ${folded ? "" : infoGrid(loose)}</section>`
+      : infoFilter.board === "none" ? `<div class="lane-empty">${all.some(x => !x.boardId) ? "No notes match." : "Every note is on a board."}</div>` : ""}
+    ${groups.map(g => groupHtml(g, only, {
+      unit: "notes", column: b => infoColumn(b, all, shown, !!only), count: b => shown.filter(x => x.boardId === b.id).length,
+    })).join("")}${infoFilter.board || ws.boards.length ? "" : noBoardsHtml("notes")}</div>`;
 }
 function renderInfos(main) {
   const gone = boardById(infoFilter.board);
   if (infoFilter.board && infoFilter.board !== "none" && (!gone || asleep(gone))) infoFilter.board = "";
   for (const t of Object.keys(infoFilter.tags)) if (!ws.tags.some(y => y.name === t)) delete infoFilter.tags[t];
-  const all = ws.infoNotes.filter(infoAwake), shown = infoSorted(all.filter(infoMatches));
+  const all = ws.infoNotes.filter(infoAwake), shown = infoInOrder(all.filter(infoMatches));
   renderInfoFilters(shown.length, all);
+  const boards = infoBoards();
   keepScroll(main, () => {
-    main.innerHTML = `<div class="vwrap inv"><section class="tpl-block">
-      <div class="ct-head">${ICON.note}<h2>Notes</h2><span class="n">${all.length}</span><span class="spacer"></span>
-        <label class="vopt" title="How many columns of notes (Auto fits as many as the width allows)">Columns
-          <select data-vopt="inCols">${["", 1, 2, 3, 4, 5, 6].map(v => `<option value="${v}" ${String(vopt("inCols", "")) === String(v) ? "selected" : ""}>${v || "Auto"}</option>`).join("")}</select></label>
-        <button class="ghost" data-iact="new">${ICON.plusSm} New note</button></div>
-      ${shown.length ? `<div class="tpl-grid in-grid">${shown.map(infoCard).join("")}</div>`
+    main.innerHTML = boards ? infoBoardsHtml(all, shown) : `<div class="vwrap inv">
+      ${shown.length ? infoGrid(shown)
         : all.length ? `<div class="lane-empty">No notes match.</div>`
         : `<div class="tpl-empty"><b>No notes yet.</b><div class="muted">Keep things here that aren't something to do. A note can have tags, links, files and contacts, sit on a board or on none, and be attached to tasks.</div></div>`}
-    </section></div>`;
+    </div>`;
   });
   packInfos(main.querySelector(".in-grid"));
+  $("#addGroupBtn")?.addEventListener("click", addGroup);
+  $("#firstBoard")?.addEventListener("click", () => addBoard());
 }
 
 // ---- Keep-style packing ----
@@ -200,20 +254,85 @@ function packLayout(grid) {
 // ---- dragging notes to put them in order ----
 // The dragged note moves among the others as it goes, as in Keep; dropping
 // keeps that order. Pinned notes stay among the pinned ones.
-let infoDrag = null;   // { el, grid }
+// On the boards a line shows where it will land instead, as for tasks, and a
+// note can go to another board, or to none.
+let infoDrag = null;   // { el, grid }; grid is null when it comes from a board's list
 document.getElementById("main").addEventListener("dragstart", e => {
   if (ui.view !== "notes" || e.target.closest?.(".lnk-wrap, .ct-wrap, .nt-wrap, a, button, input, select")) return;
-  const el = e.target.closest?.(".in-grid > .in-card");
+  const el = e.target.closest?.(".in-grid > .in-card, .in-list > .in-card");
   if (!el) return;
-  infoDrag = { el, grid: el.parentElement };
+  infoDrag = { el, grid: el.closest(".in-grid") };
   e.dataTransfer.effectAllowed = "move";
   e.dataTransfer.setData("text/plain", el.dataset.info);
-  requestAnimationFrame(() => el.classList.add("dragging"));   // the drag image is taken first
+  setTimeout(() => {   // the drag image is taken first
+    el.classList.add("dragging");
+    // a place to take it off its board, in reach wherever the page is scrolled
+    if (infoDrag && infoBoards() && info(el.dataset.info)?.boardId)
+      document.getElementById("main").insertAdjacentHTML("beforeend", `<div class="in-loose in-off">Drop here to take it off its board</div>`);
+  });
 });
+// where a note dragged on the boards would land: { el, boardId, list, before }.
+// null over the grid it came from, which orders itself as it's dragged
+function infoDropAt(e) {
+  if (!infoBoards()) return null;
+  const loose = e.target.closest?.(".in-loose");
+  if (loose) return infoDrag.grid && loose.contains(infoDrag.grid) ? null : { el: loose, boardId: null };
+  // a collapsed board takes it too, on its chip
+  const chip = foldChip(e);
+  if (chip) return { el: chip, boardId: chip.dataset.unfold };
+  const col = dropCol(e), list = col?.querySelector(".in-list");
+  if (!list) return null;
+  if (infoOrder() !== "manual") return { el: col, boardId: col.dataset.board };   // the sort says where on the board
+  // among the notes pinned like it: pinned ones stay on top
+  const pinned = infoDrag.el.classList.contains("pinned");
+  const cards = [...list.querySelectorAll(":scope > .in-card:not(.dragging)")];
+  const before = cards.find(c => {
+    if (c.classList.contains("pinned") !== pinned) return pinned;   // a pinned one goes before the first that isn't
+    const r = c.getBoundingClientRect();
+    return e.clientY < r.top + r.height / 2;
+  }) || null;
+  return { el: col, boardId: col.dataset.board, list, before };
+}
+// put note x on a board (or none), before another note or after that board's last
+function moveInfo(x, boardId, before) {
+  const all = infoSorted(ws.infoNotes).filter(y => y !== x);
+  let at = before ? all.indexOf(before) : all.findLastIndex(y => (y.boardId || null) === boardId) + 1;
+  if (at < 0) at = 0;
+  all.splice(at, 0, x);
+  all.forEach((y, i) => { y.order = i; });
+  if ((x.boardId || null) !== boardId) { x.boardId = boardId; x.updated = nowSec(); }
+}
+// the up and down arrows on a note (views.js), as on tasks: one place among
+// the notes shown around it, in manual order
+const INFO_LISTS = ".in-grid, .in-list";
+const canSwapInfos = (a, b) => !!a && !!b && infoOrder() === "manual" && !!a.pinned === !!b.pinned;
+// returns the note's element after the render, or null if it can't move
+function stepInfo(el, dir) {
+  const list = el.parentElement, els = [...list.querySelectorAll(":scope > .in-card")];
+  const x = info(el.dataset.info), y = info(els[els.indexOf(el) + dir]?.dataset.info);
+  if (!canSwapInfos(x, y)) return null;
+  const all = infoSorted(ws.infoNotes).filter(z => z !== x);
+  all.splice(all.indexOf(y) + (dir > 0 ? 1 : 0), 0, x);
+  all.forEach((z, i) => { z.order = i; });
+  save(); render();
+  return document.querySelector(`#main .in-card[data-info="${x.id}"]`);
+}
 document.getElementById("main").addEventListener("dragover", e => {
   if (!infoDrag) return;
+  clearDropMarks();
+  openForDrag(e);
+  const at = infoDropAt(e);
+  if (!at && !infoDrag.grid) return;   // off every board: nowhere to drop it
   e.preventDefault();
   e.dataTransfer.dropEffect = "move";
+  if (at) {
+    if (!at.list) { at.el.classList.add("drag-over-col"); return; }
+    const line = document.createElement("div");
+    line.className = "drop-line";
+    at.list.insertBefore(line, at.before);
+    return;
+  }
+  if (infoOrder() !== "manual") return;   // sorted: nothing to put in order by hand
   const over = e.target.closest?.(".in-grid > .in-card");
   const { el, grid } = infoDrag;
   if (!over || over === el || over.parentElement !== grid || over.classList.contains("pinned") !== el.classList.contains("pinned")) return;
@@ -225,6 +344,16 @@ document.getElementById("main").addEventListener("dragover", e => {
 document.getElementById("main").addEventListener("drop", e => {
   if (!infoDrag) return;
   e.preventDefault();
+  const at = infoDropAt(e);
+  clearDropMarks();
+  if (at) {
+    const x = info(infoDrag.el.dataset.info);
+    infoDrag = null;
+    if (x && (at.list || (x.boardId || null) !== at.boardId)) { moveInfo(x, at.boardId, info(at.before?.dataset.info)); save(); }
+    render();
+    return;
+  }
+  if (!infoDrag.grid || infoOrder() !== "manual") { infoDrag = null; renderMain(); return; }
   // the shown notes take the places they had in the whole order, in their new order
   const shown = [...infoDrag.grid.children].map(c => info(c.dataset.info)).filter(Boolean);
   const all = infoSorted(ws.infoNotes), slots = new Set(shown);
@@ -236,13 +365,15 @@ document.getElementById("main").addEventListener("drop", e => {
 document.getElementById("main").addEventListener("dragend", () => {
   if (!infoDrag) return;
   infoDrag = null;   // let go somewhere else: back as it was
+  clearDropMarks();
   renderMain();
 });
 
-// a new note takes what the filters show, so it doesn't vanish from them
-function newInfo() {
-  const x = makeInfo({ boardId: boardById(infoFilter.board)?.id || null, tags: Object.keys(infoFilter.tags).filter(t => infoFilter.tags[t] === 1) });
-  save();
+// a new note takes what the filters show, so it doesn't vanish from them, and
+// the board it was added on
+function newInfo(b = null) {
+  const x = makeInfo({ boardId: (b || boardById(infoFilter.board))?.id || null, tags: Object.keys(infoFilter.tags).filter(t => infoFilter.tags[t] === 1) });
+  save(); render();
   openInfo(x, { fresh: true });
 }
 function pinInfo(x) { if (x.pinned) delete x.pinned; else x.pinned = true; save(); }
@@ -255,7 +386,8 @@ const infoRow = x => `<div class="crow in-row" data-info="${x.id}" title="Open t
 
 document.addEventListener("click", e => {
   const act = e.target.closest?.("#main [data-iact]");
-  if (act?.dataset.iact === "new") { newInfo(); return; }
+  if (act?.dataset.iact === "new") { newInfo(boardById(act.closest(".column")?.dataset.board)); return; }
+  if (act?.dataset.iact === "fold-loose") { toggleFold("inLoose"); renderMain(); return; }
   const x = info(e.target.closest?.("#main [data-info]")?.dataset.info);
   if (!x || e.target.closest("a, input")) return;
   if (act?.dataset.iact === "pin") { pinInfo(x); renderMain(); }

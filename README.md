@@ -84,7 +84,10 @@ an hour. To update, run `git pull` and then `./install.sh` again.
 
 **Boards**
 - Groups, boards and sections, with drag and drop
+- Click the name of a group, board or section to rename it. The button at the end of each header collapses it
+- New group, at the top, adds a group before the others
 - Collapse or hibernate groups and boards
+- Empty boards and groups collapse by themselves: in Tasks the ones without tasks or links, in Notes the ones without notes. Click one to open it; if you add nothing, it collapses again when you open another or go to another view. A task, note, link or section can be dropped straight on a collapsed board
 
 **Tasks**
 - Add with the + on any section; the new task opens straight in the task panel
@@ -120,9 +123,11 @@ an hour. To update, run `git pull` and then `./install.sh` again.
 - Activity: a year of squares, one per day, shaded by tasks and subtasks done; click a day to see what they were
 
 **Notes**
-- Things to keep that aren't something to do, in the Notes view: a title and Markdown text, with tags, links, files and contacts, and no done, due or deadline. They stay out of the task views and counts. They pack into columns like Google Keep, and a note with a table or code too wide for one column takes as many columns as it needs. Drag notes to put them in any order (pinned ones stay on top); new notes go first. Columns, at the top, picks how many columns (Auto fits the width)
-- A note can be on a board or on none. New links and files on a note without a board go in the Links of the board you pick. Deleting a board keeps its notes, on no board, and a hibernating board hides them
-- Pinned notes come first, then the last edited. Search them, or filter by board and tag
+- Things to keep that aren't something to do, in the Notes view: a title and Markdown text, with tags, links, files and contacts, and no done, due or deadline. They stay out of the task views and counts. In the Grid layout they pack into columns like Google Keep, and a note with a table or code too wide for one column takes as many columns as it needs. Drag notes to put them in any order (pinned ones stay on top); new notes go first. Columns, in the bar, picks how many columns (Auto fits the width)
+- Notes sit on the same groups and boards as your tasks: the Notes view shows each board with its notes, the Tasks views the same board with its tasks. Drag a note onto another board, or use the + on a board to add one there. Boards and groups can be added, renamed, moved and collapsed from either, and it shows in both. **Show only this board**, in a board's menu, gives its notes the full width. Layout, in the bar, switches between Boards and Grid (all the notes together)
+- A note can be on a board or on none; the ones on none are above the boards. New links and files on a note without a board go in the Links of the board you pick. Deleting a board keeps its notes, on no board, and a hibernating board hides them
+- Pinned notes come first. Search them, filter by board and tag, and sort them by hand, title, newest, oldest or recently edited; Notes remembers these apart from the tasks' own. In manual order, up and down arrows show when you point at a note, as on tasks
+- While you drag a note that's on a board, a spot at the bottom takes it off
 - Checkboxes in a note are only ticked: they stay in the text and don't count as subtasks
 - Attach notes to a task with **+ note** in its panel (or Add note… in its menu), where you can also write a new one. They show on the task's card: click one to open it, or drag it onto another task to add it there too
 - Turn into a note, in a task's menu, moves it to Notes with its text, ticked subtasks, tags, links, contacts and board. Its due, deadline, repeat and dependencies are not kept, and you can undo it

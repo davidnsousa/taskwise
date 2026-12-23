@@ -555,13 +555,17 @@ function renderCounts() {
   const shown = awake.filter(matches).length;
   $("#count").textContent = filtersActive() ? `${shown} of ${awake.length} tasks` : `${awake.length} tasks`;
   $("#clearFilters").style.display = filtersActive() ? "" : "none";
-  // what's out of sight, so it's never forgotten
+  renderOutOfSight();
+}
+// what's out of sight, so it's never forgotten: in the tasks' bar and in Notes'
+function renderOutOfSight() {
   const sleeping = ws.boards.filter(asleep).length;
   const parts = [];
   if (sleeping) parts.push(`${ICON.moon}${sleeping} hibernating`);
-  const el = $("#outOfSight");
-  el.innerHTML = parts.join('<span class="sep"></span>');
-  el.style.display = parts.length ? "" : "none";
+  for (const el of $$(".out-of-sight")) {
+    el.innerHTML = parts.join('<span class="sep"></span>');
+    el.style.display = parts.length ? "" : "none";
+  }
 }
 
 $("#search").addEventListener("input", e => { ui.q = e.target.value; saveSettings(); renderMain(); renderCounts(); });
@@ -583,7 +587,7 @@ $("#viewSeg").onclick = e => {
   if (v === "tasks") v = isTaskView(ui.view) ? ui.view : taskView();
   if (v) { ui.view = v; saveSettings(); render(); }
 };
-$("#outOfSight").onclick = () => { settings.sidebar = true; applyLook(); saveSettings(); renderSidebar(); };
+$$(".out-of-sight").forEach(el => { el.onclick = () => { settings.sidebar = true; applyLook(); saveSettings(); renderSidebar(); }; });
 $("#sidebarBtn").onclick = () => { settings.sidebar = !settings.sidebar; applyLook(); saveSettings(); renderSidebar(); };
 
 // ---------- local files ----------
@@ -618,7 +622,7 @@ async function pickPaths(kind, multiple) {
 
 // ---------- render ----------
 
-function render() { renderFilters(); renderSidebar(); renderMain(); renderToday(); }
+function render() { settleOpened(); renderFilters(); renderSidebar(); renderMain(); renderToday(); }
 
 // ---------- today's progress (top right) ----------
 // n.doneAt is when a note got its done tag, set here at save time so every way
@@ -748,6 +752,7 @@ $("#todayBtn").onclick = e => {
 setInterval(renderToday, 5 * 60 * 1000);   // so "today" rolls over at midnight
 
 function renderMain() {
+  settleOpened();
   const main = $("#main");
   main.classList.toggle("table-mode", ui.view === "table");
   main.dataset.view = ui.view;
@@ -1059,16 +1064,17 @@ function columnHtml(b) {
   const bms = b.bookmarks || [];
   const listFor = secId => sortNotes(shown.filter(n => (n.sectionId || null) === secId));
   return `<section class="column ${b.collapsed ? "collapsed" : ""}" data-board="${b.id}" style="--pc:${b.color || "var(--border)"}">
-    <div class="col-head" title="drag to move the board · double-click the name to rename">
+    <div class="col-head" title="drag to move the board">
       <span class="grip">${ICON.grip}</span>
       <span class="dot"></span>
-      <h2>${esc(b.name)}</h2>
+      <h2 title="click to rename">${esc(b.name)}</h2><span class="spacer"></span>
       <span class="n">${shown.length === notes.length ? notes.length : `${shown.length}/${notes.length}`}</span>
       <button class="ghost icon" data-act="board-menu" title="Board menu">${ICON.more}</button>
+      ${foldBtn}
     </div>
     <div class="bookmarks ${b.bookmarksOpen ? "open" : ""}">
-      <div class="bm-head" data-act="toggle-bm"><span class="arrow">${ICON.chevron}</span><span class="t">Links</span>${bms.length ? `<span class="n">${bms.length}</span>` : ""}
-        <button class="ghost icon" data-act="add-bm" title="Add a link">${ICON.plusSm}</button></div>
+      <div class="bm-head" data-act="toggle-bm"><span class="t">Links</span>${bms.length ? `<span class="n">${bms.length}</span>` : ""}
+        <button class="ghost icon" data-act="add-bm" title="Add a link">${ICON.plusSm}</button><span class="arrow">${ICON.chevron}</span></div>
       <ul class="bm-list">${bms.length || bmFolders(b).length ? bmTree(b, null, 0) : `<li class="bm-empty">No links yet — add one with +</li>`}</ul>
     </div>
     <div class="col-body">
@@ -1081,18 +1087,20 @@ function columnHtml(b) {
         const folded = sec ? sec.collapsed : b.generalCollapsed;
         return `<div class="section ${sec ? "" : "general"} ${folded ? "collapsed" : ""}" data-section="${sec ? sec.id : ""}">
           <div class="sec-head" data-act="toggle-sec" draggable="true" title="${sec ? "" : "Tasks that aren't in any other section · "}drag to move the section">
-            <span class="arrow">${ICON.chevron}</span><span class="sec-name">${sec ? esc(sec.name) : "General"}</span>
+            <span class="sec-name" ${sec ? `title="click to rename"` : ""}>${sec ? esc(sec.name) : "General"}</span><span class="spacer"></span>
             <span class="n">${list.length === total ? total : `${list.length}/${total}`}</span>
             <button class="ghost icon" data-act="sec-add" title="Add a task">${ICON.plusSm}</button>
             ${sec ? `<button class="ghost icon" data-act="sec-menu" title="Section menu">${ICON.more}</button>` : ""}
+            <button class="ghost icon arrow" title="${folded ? "Expand" : "Collapse"} section">${ICON.chevron}</button>
           </div>
           <div class="notes" data-section="${sec ? sec.id : ""}">${list.map(cardHtml).join("")}</div>
         </div>`;
       }).join("")}
       <div class="archive ${b.archiveOpen ? "" : "collapsed"}">
         <div class="arch-head" data-act="toggle-archive" title="Done tasks, and tasks archived by hand · drop a card here to archive it">
-          <span class="arrow">${ICON.chevron}</span>${ICON.archive}<span class="t">Archive</span>
+          ${ICON.archive}<span class="t">Archive</span>
           ${arch.length ? `<span class="n">${archShown.length === arch.length ? arch.length : `${archShown.length}/${arch.length}`}</span>` : ""}
+          <span class="arrow">${ICON.chevron}</span>
         </div>
         <div class="notes" data-archive="1">${sortNotes(archShown).map(cardHtml).join("") || `<div class="arch-empty">${arch.length ? "Nothing here matches the filters." : "Done tasks land here. Drop a card here, or right-click it › Archive."}</div>`}</div>
       </div>
@@ -1107,49 +1115,95 @@ function renderBoard(main) {
   const mainScroll = main.scrollLeft;
 
   if (!ws.boards.length) {
-    main.innerHTML = `<div class="empty-board"><h2>No boards yet</h2>
-      <p>Boards are the columns, kept in <b>groups</b>. Add a board, split it into <b>sections</b> if you like
-      and add tasks with the <b>+</b> on each section.</p>
-      <button class="primary" id="firstBoard">${ICON.plus} Create a board</button></div>`;
+    main.innerHTML = noBoardsHtml("tasks");
     $("#firstBoard").onclick = () => addBoard();
     return;
   }
 
   const only = ui.board ? boardById(ui.board) : null;
   const groups = only ? [group(only.groupId)] : ws.groups.filter(g => !g.hibernated);
-  main.innerHTML = `<div class="canvas">${groups.map(g => {
-    const bs = only ? [only] : boardsIn(g).filter(b => !b.hibernated);
-    const away = boardsIn(g).filter(b => b.hibernated).length;
-    const count = ws.notes.filter(n => !asleep(boardOf(n)) && boardOf(n)?.groupId === g.id && !inArchive(n) && matches(n)).length;
-    return `<section class="group ${g.collapsed && !only ? "collapsed" : ""}" data-group="${g.id}" style="--gc:${g.color}">
-      <div class="group-head" title="drag to move the group · double-click the name to rename">
-        <span class="grip">${ICON.grip}</span>
-        <button class="ghost icon" data-act="group-collapse" title="${g.collapsed ? "Expand group" : "Collapse group"}">${g.collapsed ? ICON.unfold : ICON.fold}</button>
-        <span class="gdot"></span>
-        <h3>${esc(g.name)}</h3>
-        <span class="n" title="tasks">${count}</span>
-        ${away && !only ? `<button class="away" data-act="open-sidebar" title="boards hibernating in this group - wake them in the sidebar">${away} hibernating</button>` : ""}
-        <span class="spacer"></span>
-        <button class="ghost icon" data-act="add-board" title="Add a board to this group">${ICON.plus}</button>
-        <button class="ghost icon" data-act="group-menu" title="Group menu">${ICON.more}</button>
-      </div>
-      <div class="tray">${trayHtml(bs.filter(b => b.collapsed && !only), !only && !bs.some(b => !b.collapsed))}</div>
-      <div class="group-cols">${bs.filter(b => !b.collapsed || only).map(columnHtml).join("")}</div>
-    </section>`;
-  }).join("")}${only ? "" : `<button class="add-group" id="addGroupBtn">${ICON.plus} New group</button>`}</div>`;
+  main.innerHTML = `<div class="canvas">${only ? "" : addGroupBtn}${groups.map(g => groupHtml(g, only, {
+    unit: "tasks", column: columnHtml, count: b => ws.notes.filter(n => n.boardId === b.id && !inArchive(n) && matches(n)).length,
+  })).join("")}</div>`;
 
   $$(".column", main).forEach(c => { const body = $(".col-body", c); if (body) body.scrollTop = scrolls[c.dataset.board] || 0; });
   main.scrollLeft = mainScroll;
   $("#addGroupBtn")?.addEventListener("click", addGroup);
 }
+const noBoardsHtml = unit => `<div class="empty-board"><h2>No boards yet</h2>
+  <p>Boards are the columns, kept in <b>groups</b>. ${unit === "notes" ? "Add a board and put notes on it with its <b>+</b>. The same boards hold your tasks, in Tasks."
+    : "Add a board, split it into <b>sections</b> if you like and add tasks with the <b>+</b> on each section."}</p>
+  <button class="primary" id="firstBoard">${ICON.plus} Create a board</button></div>`;
+// Boards and groups with nothing on them are collapsed by themselves: in Board
+// the ones without tasks (archived ones count) or links, in Notes the ones
+// without notes. One opened by hand stays open only while it's being looked
+// at: with nothing added, it collapses again when another is opened or the
+// view changes. So that is kept here, not in x.collapsed (the choice for the
+// ones that do have something, the same in both views).
+let opened = { view: "", ids: new Set() };
+const hasHere = {
+  board: b => ws.notes.some(n => n.boardId === b.id) || !!(b.bookmarks || []).length || !!(b.bmFolders || []).length,
+  notes: b => ws.infoNotes.some(n => n.boardId === b.id),
+};
+const isEmptyHere = x => !!hasHere[ui.view]
+  && !(ws.groups.includes(x) ? boardsIn(x).filter(b => !b.hibernated) : [x]).some(hasHere[ui.view]);
+const isCollapsed = x => (isEmptyHere(x) ? !(opened.view === ui.view && opened.ids.has(x.id)) : !!x.collapsed);
+function setCollapsed(x, on) {
+  if (!isEmptyHere(x)) { x.collapsed = on; return; }
+  if (opened.view !== ui.view) opened = { view: ui.view, ids: new Set() };
+  if (on) opened.ids.delete(x.id); else opened.ids.add(x.id);
+}
+// open one to look at it: the empty ones opened before collapse again
+function openUp(x) {
+  const near = new Set(ws.groups.includes(x) ? boardsIn(x).map(b => b.id) : [x.groupId]);
+  opened.ids = new Set([...opened.ids].filter(id => near.has(id)));
+  setCollapsed(x, false);
+}
+// before drawing: forget what was opened in another view, and keep open for
+// good what got something while it was
+function settleOpened() {
+  if (opened.view !== ui.view) { opened = { view: ui.view, ids: new Set() }; return; }
+  let changed = false;
+  for (const id of [...opened.ids]) {
+    const x = group(id) || boardById(id);
+    if (x && isEmptyHere(x)) continue;
+    opened.ids.delete(id);
+    if (x?.collapsed) { x.collapsed = false; changed = true; }
+  }
+  if (changed) save();
+}
+const foldBtn = `<button class="ghost icon" data-act="board-collapse" title="Collapse board">${ICON.fold}</button>`;
+const addGroupBtn = `<button class="add-group" id="addGroupBtn">${ICON.plus} New group</button>`;
+
+// a group with its boards, for the Board view (tasks) and the Notes view.
+// only: the one board to show, or null for all; column(b) draws a board and
+// count(b) says how many of its things (`unit`) are shown
+function groupHtml(g, only, { unit, column, count }) {
+  const bs = only ? [only] : boardsIn(g).filter(b => !b.hibernated);
+  const away = boardsIn(g).filter(b => b.hibernated).length;
+  return `<section class="group ${isCollapsed(g) && !only ? "collapsed" : ""}" data-group="${g.id}" style="--gc:${g.color}">
+      <div class="group-head" title="drag to move the group">
+        <span class="grip">${ICON.grip}</span>
+        <span class="gdot"></span>
+        <h3 title="${isCollapsed(g) && !only ? "click to expand" : "click to rename"}">${esc(g.name)}</h3>
+        <span class="n" title="${unit}">${bs.reduce((sum, b) => sum + count(b), 0)}</span>
+        ${away && !only ? `<button class="away" data-act="open-sidebar" title="boards hibernating in this group - wake them in the sidebar">${away} hibernating</button>` : ""}
+        <span class="spacer"></span>
+        <button class="ghost icon" data-act="add-board" title="Add a board to this group">${ICON.plus}</button>
+        <button class="ghost icon" data-act="group-menu" title="Group menu">${ICON.more}</button>
+        ${only ? "" : `<button class="ghost icon" data-act="group-collapse" title="${isCollapsed(g) ? "Expand group" : "Collapse group"}">${isCollapsed(g) ? ICON.unfold : ICON.fold}</button>`}
+      </div>
+      <div class="tray">${trayHtml(bs.filter(b => isCollapsed(b) && !only), !only && !bs.some(b => !isCollapsed(b)), count)}</div>
+      <div class="group-cols">${bs.filter(b => !isCollapsed(b) || only).map(column).join("")}</div>
+    </section>`;
+}
 
 // collapsed boards fold into a row of chips above the group's boards, so
 // the open ones get the full width
-function trayHtml(folded, empty) {
+function trayHtml(folded, empty, count) {
   const chips = folded.map(b => {
-    const n = ws.notes.filter(x => x.boardId === b.id && !inArchive(x) && matches(x)).length;
     return `<button class="fold-chip" data-act="unfold" data-unfold="${b.id}" style="--pc:${b.color}" title="Expand “${esc(b.name)}”">
-      <span class="dot"></span>${esc(b.name)}<span class="n">${n}</span>${ICON.unfold}</button>`;
+      <span class="dot"></span>${esc(b.name)}<span class="n">${count(b)}</span>${ICON.unfold}</button>`;
   }).join("");
   const add = empty ? `<button class="ghost" data-act="add-board">${ICON.plusSm} Add a board</button>` : "";
   return (chips ? `<span class="tray-label">Collapsed:</span>${chips}` : "") + add;
@@ -1160,17 +1214,18 @@ function trayHtml(folded, empty) {
 function renderSidebar() {
   const sb = $("#sidebar");
   if (!settings.sidebar) { sb.innerHTML = ""; return; }
+  const things = ui.view === "notes" ? ws.infoNotes : ws.notes;   // what the numbers count
   const row = (kind, x, extraCls = "") => {
     const isG = kind === "group";
     const sleeping = isG ? x.hibernated : asleep(x);
     const inherited = !isG && !x.hibernated && group(x.groupId)?.hibernated;
-    const n = isG ? ws.notes.filter(m => boardOf(m)?.groupId === x.id).length : ws.notes.filter(m => m.boardId === x.id).length;
+    const n = things.filter(m => (isG ? boardOf(m)?.groupId : m.boardId) === x.id).length;
     return `<div class="tree-row t-${kind} ${extraCls} ${sleeping ? "sleeping" : ""}" data-${kind}="${x.id}">
       <span class="${isG ? "gdot" : "dot"}" style="background:${x.color || "var(--faint)"}"></span>
       <span class="name" title="${isG ? "" : "click to show it on the board"}">${esc(x.name)}</span>
       <span class="n">${n}</span>
       <span class="acts">
-        <button class="tg ${x.collapsed ? "on" : ""}" data-t="collapsed" title="${x.collapsed ? "Expand" : "Collapse"}">${x.collapsed ? ICON.unfold : ICON.fold}</button>
+        <button class="tg ${isCollapsed(x) ? "on" : ""}" data-t="collapsed" title="${isCollapsed(x) ? "Expand" : "Collapse"}">${isCollapsed(x) ? ICON.unfold : ICON.fold}</button>
         <button class="tg ${x.hibernated ? "on" : ""} ${inherited ? "inherited" : ""}" data-t="hibernated" title="${x.hibernated ? "Wake up" : inherited ? "Its group is hibernating" : "Hibernate (gone everywhere until woken)"}">${ICON.moon}</button>
       </span>
     </div>`;
@@ -1194,7 +1249,7 @@ $("#sidebar").addEventListener("click", e => {
   if (!rowEl) return;
   const x = rowEl.dataset.group ? group(rowEl.dataset.group) : boardById(rowEl.dataset.board);
   const t = e.target.closest(".tg")?.dataset.t;
-  if (t) { setState(x, t, !x[t]); return; }
+  if (t) { setState(x, t, t === "collapsed" ? !isCollapsed(x) : !x[t]); return; }
   if (e.target.closest(".name") && rowEl.dataset.board) revealBoard(x);
   else if (e.target.closest(".name") && rowEl.dataset.group) revealGroup(x);
 });
@@ -1206,7 +1261,7 @@ $("#sidebar").addEventListener("dblclick", e => {
 });
 
 function setState(x, key, value) {
-  x[key] = value;
+  if (key === "collapsed") { if (value) setCollapsed(x, true); else openUp(x); } else x[key] = value;
   const isGroup = ws.groups.includes(x);
   if (key !== "collapsed" && value && ui.board && (isGroup ? boardById(ui.board)?.groupId === x.id : ui.board === x.id)) ui.board = "";
   save(); render();
@@ -1223,22 +1278,31 @@ function flash(el) {
   el.scrollIntoView({ behavior: "smooth", inline: "center", block: "nearest" });
   el.classList.remove("flash"); void el.offsetWidth; el.classList.add("flash");
 }
+// the view with the boards in it: Notes when that's open, or else Board. Every
+// board is shown, or just the ones its filter picks when that is `keep`
+function showBoards(keep = null) {
+  if (ui.view === "notes") {
+    if (!infoBoards()) setVopt("inLayout", "boards");
+    if (infoFilter.board !== keep) infoFilter.board = "";
+    return;
+  }
+  ui.view = "board";
+  if (ui.board !== keep) ui.board = "";
+}
 function revealBoard(b) {
   const g = group(b.groupId);
   if (asleep(b)) { toast(`“${esc(b.name)}” is hibernating — wake it with ${ICON.moon} first.`); return; }
   let changed = false;
-  if (g.collapsed) { g.collapsed = false; changed = true; }
-  if (b.collapsed) { b.collapsed = false; changed = true; }
-  if (ui.board && ui.board !== b.id) ui.board = "";
-  ui.view = "board";
+  showBoards(b.id);
+  for (const x of [g, b]) if (isCollapsed(x)) { openUp(x); changed = true; }
   if (changed) save();
   render();
   flash($(`.column[data-board="${b.id}"]`));
 }
 function revealGroup(g) {
   if (g.hibernated) { toast(`“${esc(g.name)}” is hibernating — wake it with ${ICON.moon} first.`); return; }
-  if (g.collapsed) { g.collapsed = false; save(); }
-  ui.view = "board"; ui.board = "";
+  showBoards();
+  if (isCollapsed(g)) { openUp(g); save(); }
   render();
   flash($(`.group[data-group="${g.id}"]`));
 }
@@ -1262,6 +1326,9 @@ $("#main").addEventListener("click", e => {
     return;
   }
   if (e.target.closest("a")) return;   // links open normally
+  // a click on a board's, group's or section's name renames it
+  const nm = e.target.closest(".col-head h2, .group:not(.collapsed) > .group-head h3, .section:not(.general) .sec-name");
+  if (nm) { renameInline(nm, nm.matches("h2") ? b : nm.matches("h3") ? g : sec); return; }
   switch (act) {
     case "sec-add": e.stopPropagation(); newNote(b, sec ? sec.id : null); return;
     case "new-task": newTaskFrom({}); return;
@@ -1273,8 +1340,9 @@ $("#main").addEventListener("click", e => {
       save(); renderMain(); return;
     case "add-sec": addSection(b); return;
     case "add-board": addBoard(g.id); return;
-    case "unfold": { const fb = boardById(e.target.closest("[data-unfold]").dataset.unfold); fb.collapsed = false; save(); render(); flash($(`.column[data-board="${fb.id}"]`)); return; }
-    case "group-collapse": g.collapsed = !g.collapsed; save(); render(); return;
+    case "unfold": { const fb = boardById(e.target.closest("[data-unfold]").dataset.unfold); openUp(fb); save(); render(); flash($(`.column[data-board="${fb.id}"]`)); return; }
+    case "board-collapse": setState(b, "collapsed", true); return;
+    case "group-collapse": setState(g, "collapsed", !isCollapsed(g)); return;
     case "open-sidebar": settings.sidebar = true; applyLook(); saveSettings(); renderSidebar(); return;
     case "add-bm": e.stopPropagation(); addBmMenu(b, null, e.target.closest("button")); return;
     case "bmf-add": e.stopPropagation(); addBmMenu(b, e.target.closest("[data-folder]").dataset.folder, e.target.closest("button")); return;
@@ -1288,7 +1356,7 @@ $("#main").addEventListener("click", e => {
   if (row) { openNote(note(row.dataset.note)); return; }
   // a collapsed board or group opens with a click anywhere on its strip
   if (col?.classList.contains("collapsed") && !act) { b.collapsed = false; save(); renderMain(); return; }
-  if (grpEl?.classList.contains("collapsed") && !act) { g.collapsed = false; save(); render(); return; }
+  if (grpEl?.classList.contains("collapsed") && !act) { setState(g, "collapsed", false); return; }
   const th = e.target.closest("th[data-sort]");
   if (th) {
     const k = th.dataset.sort;
@@ -1299,12 +1367,6 @@ $("#main").addEventListener("click", e => {
 $("#main").addEventListener("dblclick", e => {
   const fn = e.target.closest(".bm-folder .fname");
   if (fn) { const b = boardById(fn.closest(".column").dataset.board); renameInline(fn, bmFolder(b, fn.closest("[data-folder]").dataset.folder)); return; }
-  const h2 = e.target.closest(".col-head h2");
-  if (h2 && !h2.closest(".column.collapsed")) { renameInline(h2, boardById(h2.closest(".column").dataset.board)); return; }
-  const h3 = e.target.closest(".group-head h3");
-  if (h3 && !h3.closest(".group.collapsed")) { renameInline(h3, group(h3.closest(".group").dataset.group)); return; }
-  const sn = e.target.closest(".sec-name");
-  if (sn && !sn.closest(".section.general")) { const b = boardById(sn.closest(".column").dataset.board); renameInline(sn, section(b, sn.closest(".section").dataset.section)); }
 });
 // a new, empty note at the top of a section, opened in the note panel;
 // closed while still empty, it's dropped again. preset: tags or a due the
@@ -1355,7 +1417,7 @@ $("#main").addEventListener("dragstart", e => {
   e.dataTransfer.effectAllowed = drag.kind === "bm" ? "linkMove" : "move";
   e.dataTransfer.setData("text/plain", drag.id);
 });
-$("#main").addEventListener("dragend", () => { drag = null; clearDropMarks(); $$(".dragging").forEach(x => x.classList.remove("dragging")); });
+$("#main").addEventListener("dragend", () => { drag = null; clearDropMarks(); $$(".dragging").forEach(x => x.classList.remove("dragging")); if (openedForDrag) { openedForDrag = false; renderMain(); } });
 function clearDropMarks() {
   $$(".bm-drop-after").forEach(x => x.classList.remove("bm-drop-after"));
   $$(".drop-line").forEach(x => x.remove());
@@ -1433,10 +1495,31 @@ function dropList(e, col) {
   return at ? $(".notes", at) : $(".notes", col);
 }
 
+// a collapsed board takes what's dropped on its chip; a collapsed group opens
+// while something is dragged over it, to get to its boards
+const foldChip = e => e.target.closest?.("#main .fold-chip[data-unfold]");
+let openedForDrag = false;
+function openForDrag(e) {
+  const g = e.target.closest?.("#main .group.collapsed");
+  if (g) { g.classList.remove("collapsed"); openedForDrag = true; }
+}
+// at the end of its top part (General), its links or its sections
+function dropOnFolded(b) {
+  if (drag.kind === "note") {
+    const n = note(drag.id);
+    n.boardId = b.id; n.sectionId = null;
+    if (inArchive(n)) setArchived(n, false);
+    n.updated = nowSec();
+    placeAtEnd(n);
+  } else if (drag.kind === "sec") {
+    if (drag.id) moveSection(drag.id, boardById(drag.from), b, [...orderedSections(b).map(s => (s ? s.id : "")), drag.id]);
+  } else moveBmOrFolder(boardById(drag.from), b, { folderId: null });
+}
+
 // scroll whatever is under the pointer (a board, a lane, the page) while
 // dragging near its edge, so far-away places can be reached
 document.addEventListener("dragover", e => {
-  if (!drag) return;
+  if (!drag && !infoDrag) return;
   const edge = 48, step = (dist) => Math.ceil((edge - dist) / 3);
   const scrollers = [e.target.closest?.(".col-body, .lane-body"), $("#main")].filter(Boolean);
   for (const el of scrollers) {
@@ -1451,6 +1534,15 @@ $("#main").addEventListener("dragover", e => {
   const lc = linkDropCard(e);
   if (lc) { e.preventDefault(); e.dataTransfer.dropEffect = drag.kind === "bm" ? "link" : "copy"; clearDropMarks(); lc.classList.add("link-drop"); return; }
   if (drag.kind.startsWith("chip-")) return;
+  openForDrag(e);
+  const chip = foldChip(e);
+  if (chip) {
+    clearDropMarks();
+    if (drag.kind === "sec" && drag.id === "") return;   // General stays on its board
+    e.preventDefault();
+    chip.classList.add("drag-over-col");
+    return;
+  }
   const col = dropCol(e);
   if (!col) return;
   if (drag.kind === "sec" && drag.id === "" && col.dataset.board !== drag.from) { clearDropMarks(); return; }   // General stays on its board
@@ -1491,6 +1583,13 @@ $("#main").addEventListener("drop", e => {
     return;
   }
   if (drag.kind.startsWith("chip-")) { drag = null; clearDropMarks(); return; }
+  const chip = foldChip(e);
+  if (chip) {
+    e.preventDefault();
+    dropOnFolded(boardById(chip.dataset.unfold));
+    drag = null; clearDropMarks(); save(); render();
+    return;
+  }
   const col = dropCol(e);
   if (!col) return;
   e.preventDefault();
@@ -1567,7 +1666,7 @@ function moveSection(id, src, dst, order) {
 
 let colDrag = null;
 $("#main").addEventListener("pointerdown", e => {
-  if (e.button !== 0 || ui.view !== "board" || ui.board) return;
+  if (e.button !== 0 || !(ui.view === "board" ? !ui.board : ui.view === "notes" && !infoFilter.board)) return;
   if (e.target.closest("button, input, a")) return;
   if (e.target.closest(".sec-head")) return;
   const head = e.target.closest(".col-head, .group-head");
@@ -1624,12 +1723,16 @@ function placeLifted() {
   const canvas = $(".canvas");
   if (kind === "group") {
     const others = $$(".canvas > .group:not(.lifted)");
-    const before = others.find(g => { const r = g.getBoundingClientRect(); return y < r.top + r.height / 2; }) || $("#addGroupBtn");
+    const before = others.find(g => { const r = g.getBoundingClientRect(); return y < r.top + r.height / 2; }) || null;
     if (ph.nextElementSibling !== before) canvas.insertBefore(ph, before);
     return;
   }
   // board: the expanded group under the pointer (or the nearest one), then
   // the slot between that group's boards
+  for (const g of $$(".canvas > .group.collapsed")) {   // over a collapsed one: open it
+    const r = g.getBoundingClientRect();
+    if (y >= r.top && y <= r.bottom) g.classList.remove("collapsed");
+  }
   const groups = $$(".canvas > .group:not(.collapsed)");
   const dist = g => { const r = g.getBoundingClientRect(); return y < r.top ? r.top - y : y > r.bottom ? y - r.bottom : 0; };
   const target = groups.reduce((best, g) => (best && dist(best) <= dist(g) ? best : g), null);
@@ -1686,7 +1789,9 @@ function endLift(commit) {
 
 function addGroup() {
   const g = newGroup("New group");
-  ui.view = "board"; ui.board = "";
+  ws.groups.unshift(ws.groups.pop());   // first, by the button that adds it
+  showBoards();
+  setCollapsed(g, false);
   save(); render();
   const h3 = $(`.group[data-group="${g.id}"] .group-head h3`);
   h3?.scrollIntoView({ inline: "nearest", block: "nearest", behavior: "smooth" });
@@ -1701,7 +1806,8 @@ function addBoard(groupId) {
   let at = ws.boards.length;
   ws.boards.forEach((x, i) => { if (x.groupId === g.id) at = i + 1; });
   ws.boards.splice(at, 0, b);
-  ui.board = ""; ui.view = "board";
+  showBoards();
+  setCollapsed(g, false); setCollapsed(b, false);
   save(); render();
   const h2 = $(`.column[data-board="${b.id}"] .col-head h2`);
   h2?.scrollIntoView({ inline: "nearest", block: "nearest", behavior: "smooth" });
@@ -1724,12 +1830,21 @@ function renameInline(el, obj) {
   input.type = "text";
   input.value = obj.name;
   input.className = "rename";
+  // so the mouse can select text in it, instead of dragging what it's in
+  const mover = el.closest('[draggable="true"]');
+  if (mover) mover.draggable = false;
   el.replaceWith(input);
   input.focus(); input.select();
   let done = false;
   const finish = ok => {
     if (done) return; done = true;
     if (ok && input.value.trim() && input.value.trim() !== obj.name) { obj.name = input.value.trim(); save(); }
+    else if (input.isConnected) {
+      // nothing changed: just put the name back, so a click elsewhere that ended it still counts
+      if (mover) mover.draggable = true;
+      input.replaceWith(el);
+      return;
+    }
     render();
   };
   input.onkeydown = e => { if (e.key === "Enter") finish(true); if (e.key === "Escape") finish(false); e.stopPropagation(); };
@@ -1764,32 +1879,33 @@ function popMenu(anchor, html, onPick) {
 }
 const colorRow = cur => `<div class="colors">${PALETTE.map(c => `<button data-color="${c}" class="${cur === c ? "on" : ""}" style="background:${c}"></button>`).join("")}</div>`;
 const stateItems = x => `
-  <button data-m="collapsed">${x.collapsed ? ICON.unfold : ICON.fold} ${x.collapsed ? "Expand" : "Collapse"}</button>
+  <button data-m="collapsed">${isCollapsed(x) ? ICON.unfold : ICON.fold} ${isCollapsed(x) ? "Expand" : "Collapse"}</button>
   <button data-m="hibernated">${ICON.moon} Hibernate</button>`;
 
 function boardMenu(b, anchor) {
-  const others = ws.groups.filter(g => g.id !== b.groupId);
+  const others = ws.groups.filter(g => g.id !== b.groupId), onNotes = ui.view === "notes";
   popMenu(anchor, `
     <button data-m="rename">${ICON.edit} Rename</button>
-    <button data-m="add-sec">${ICON.plusSm} Add section</button>
+    ${onNotes ? `<button data-m="add-note">${ICON.plusSm} Add note</button>` : `<button data-m="add-sec">${ICON.plusSm} Add section</button>`}
     <button data-m="add-bm">${ICON.bookmark} Add link</button>
     <button data-m="only">${ICON.eye} Show only this board</button>
     ${aiMenuItem("Ask AI about this board…")}
     ${profileMenuItem()}
     <hr>${stateItems(b)}
-    ${others.length ? `<hr><div class="menu-label">Move to group</div>${others.map(g => `<button data-move="${g.id}"><span class="gdot" style="background:${g.color}"></span>${esc(g.name)}</button>`).join("")}` : ""}
+    ${others.length ? `<hr><div class="menu-label">Move to group</div>${others.map(g => `<button data-to-group="${g.id}"><span class="gdot" style="background:${g.color}"></span>${esc(g.name)}</button>`).join("")}` : ""}
     <hr>${colorRow(b.color)}<hr>
     <button data-m="delete" class="danger">Delete board…</button>`, d => {
     if (d.color) { b.color = d.color; save(); render(); return; }
-    if (d.move) { b.groupId = d.move; const g = group(d.move); ws.boards.splice(ws.boards.indexOf(b), 1); let at = ws.boards.length; ws.boards.forEach((x, i) => { if (x.groupId === g.id) at = i + 1; }); ws.boards.splice(at, 0, b); save(); render(); return; }
+    if (d.toGroup) { b.groupId = d.toGroup; const g = group(d.toGroup); ws.boards.splice(ws.boards.indexOf(b), 1); let at = ws.boards.length; ws.boards.forEach((x, i) => { if (x.groupId === g.id) at = i + 1; }); ws.boards.splice(at, 0, b); save(); render(); return; }
     switch (d.m) {
       case "rename": { const h2 = $(`.column[data-board="${b.id}"] .col-head h2`); if (h2) renameInline(h2, b); break; }
       case "add-sec": addSection(b); break;
+      case "add-note": newInfo(b); break;
       case "add-bm": editBookmark(b, null); break;
       case "ai": askAI("board", b.id, b.name); break;
       case "profile": toProfile("board", b.id, b.name); break;
-      case "only": ui.board = b.id; saveSettings(); render(); break;
-      case "collapsed": case "hibernated": setState(b, d.m, !b[d.m]); break;
+      case "only": if (onNotes) infoFilter.board = b.id; else { ui.board = b.id; saveSettings(); } render(); break;
+      case "collapsed": case "hibernated": setState(b, d.m, d.m === "collapsed" ? !isCollapsed(b) : !b[d.m]); break;
       case "delete": deleteBoard(b); break;
     }
   });
@@ -1810,9 +1926,9 @@ function groupMenu(g, anchor) {
       case "rename": { const h3 = $(`.group[data-group="${g.id}"] .group-head h3`); if (h3) renameInline(h3, g); break; }
       case "add-board": addBoard(g.id); break;
       case "profile": toProfile("group", g.id, g.name); break;
-      case "collapsed": case "hibernated": setState(g, d.m, !g[d.m]); break;
-      case "fold-all": boardsIn(g).forEach(b => { b.collapsed = true; }); save(); render(); break;
-      case "unfold-all": boardsIn(g).forEach(b => { b.collapsed = false; }); save(); render(); break;
+      case "collapsed": case "hibernated": setState(g, d.m, d.m === "collapsed" ? !isCollapsed(g) : !g[d.m]); break;
+      case "fold-all": boardsIn(g).forEach(b => setCollapsed(b, true)); save(); render(); break;
+      case "unfold-all": boardsIn(g).forEach(b => setCollapsed(b, false)); save(); render(); break;
       case "delete": deleteGroup(g); break;
     }
   });
@@ -3202,6 +3318,7 @@ setInterval(() => { if (Due.todayIso() !== lastDay) { lastDay = Due.todayIso(); 
   ui = { ...structuredClone(DEFAULT_UI), ...((PROFILE === "main" ? settings.ui : settings.uis?.[PROFILE]) || {}), bookmark: null };
   delete ui.tags.done;   // a "done" tag filter from before Show done
   ui.vopt ||= {};
+  Object.assign(infoFilter, structuredClone(vopt("inFilter", {})));
   if (ui.view === "tasks" || !$(`#viewSeg [data-view="${ui.view}"]`)) ui.view = "board";
   delete ui.project;
   applyLook();

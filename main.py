@@ -292,16 +292,19 @@ async def api_set_config(request: Request):
     except OSError as e:
         return JSONResponse({"ok": False, "error": f"Can't write to {target}: {e.strerror}"})
 
-    new_board = target / BOARD_FILE
-    found = new_board.exists()
+    # Any taskwise file means the folder already has data, perhaps still
+    # arriving through a sync client (profiles.json and the other boards can
+    # come before board.json). Never write an empty board.json there: it would
+    # be newer than the real one on its way, and the sync client would keep the
+    # empty file and set the real one aside as a conflict copy. A missing
+    # board.json already loads as an empty board, so nothing needs writing.
+    found = any(target.glob("board*.json")) or (target / PROFILES_FILE).exists()
     if not found:
         old = board_path(MAIN_PROFILE)
         if payload.get("copy") and old is not None and old.exists():
             for f in [old.parent / PROFILES_FILE, *(board_path(p["id"]) for p in profiles())]:
-                if f.exists():
+                if f.exists() and not (target / f.name).exists():
                     shutil.copy2(f, target / f.name)
-        else:
-            write_json_atomic(new_board, empty_board())
     write_json_atomic(CONFIG_PATH, {"data_dir": str(target)})
     return {"ok": True, "data_dir": str(target), "found_existing": found}
 
